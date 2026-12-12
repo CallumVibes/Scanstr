@@ -53,35 +53,39 @@ by sha256 so it can be mirrored to other Blossom servers later.
 
 ## Signing
 
-Four ways in, on the Me tab:
+The Me tab leads with the safe path:
 
-- **Amber (NIP-55)** — recommended on phone. Opens a `nostrsigner:` URI; Amber copies its
+- **Create a scan key** (default) — generated in-browser, nsec shown once with a copy
+  button, then kept in `localStorage`. Framed as a scanning identity, not a nostr account.
+- **Amber (NIP-55)**, behind a disclosure, labelled *use a separate profile*. Opens a `nostrsigner:` URI; Amber copies its
   answer to the clipboard and the app reads it back when you tap *Paste result*. Clipboard
   return rather than `callbackUrl` on purpose: a publish needs up to three signatures
   (Blossom auth, POI, scan) and a callback would reload the app between each one.
   Permissions for kinds 0/1/24242/30397 are requested up front so Amber can remember them.
   Falls back to a manual paste box if clipboard read is refused.
-- **NIP-07** browser extension, if one is present.
-- **Create a new key** — generated in-browser, nsec shown once with a copy button, then
-  kept in `localStorage`.
-- **Paste an existing key** — same storage. Throwaway keys only.
+- **NIP-07** browser extension, same caveat.
+
+There is deliberately **no paste-your-nsec box**. It was the one place a main key would
+realistically get typed in, and removing it costs nothing — anyone who wants to reuse a
+key has Amber or an extension.
 
 ## Tests
 
-`node tests/t1-geohash.mjs` — encode/decode and the neighbour block, with fixtures
-cross-checked against an independent bit-interleaving encoder. The test pulls the
-functions straight out of `index.html`, so it always exercises shipped code.
+Both pull their functions straight out of `index.html`, so they always exercise shipped code.
+
+- `node tests/t1-geohash.mjs` — encode/decode and the neighbour block, fixtures
+  cross-checked against an independent bit-interleaving encoder
+- `node tests/t2-precision.mjs` — the precision cap: no `g` tag finer than the setting,
+  decode error inside the cell, search cell unaffected
 
 ## Roadmap
 
-1. **Location precision setting** — cap published `g` tags at geohash7 (±76 m) or 8 (±19 m)
-   instead of always 9, so a scan says "this street" rather than "this doorway"
-2. POI detail view: all scans of one place, side by side, newest first
-3. "Fresh find" / streak mechanics — what makes it a game rather than a map
-4. Comments on a POI (kind 1111) and zaps to the finder
-5. Offline queue: scan with no signal, publish when back
-6. Image resize before upload (phone photos are 4 MB+)
-7. Report/hide flow — moderation is a mute list, not a database
+1. POI detail view: all scans of one place, side by side, newest first
+2. "Fresh find" / streak mechanics — what makes it a game rather than a map
+3. Comments on a POI (kind 1111) and zaps to the finder
+4. Offline queue: scan with no signal, publish when back
+5. Image resize before upload (phone photos are 4 MB+)
+6. Report/hide flow — moderation is a mute list, not a database
 
 ## Privacy
 
@@ -94,7 +98,13 @@ something at or near home and you have pinned your key to your front door for an
 who queries that relay. Treat scanning as a public act, and use a key you are happy to
 have geolocated.
 
-Roadmap item 1 is a precision setting for exactly this.
+**Location precision** (Me tab) caps what gets published: street (geohash7, ~76 m),
+building (geohash8, ~19 m, the default) or exact (geohash9, ~2.4 m). The cap is applied
+at publish time — the finer fix never leaves the device. Search always uses the 5-char
+cell, so the setting does not affect discovery.
+
+What it does not fix: a key used for twenty scans around one town has published a map of
+where that person goes, at any precision. That is inherent to a public geotagged feed.
 
 ## Known limits
 

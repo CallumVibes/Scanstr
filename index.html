@@ -174,16 +174,16 @@ details summary{cursor:pointer;font-size:14px;padding:4px 0}
   <h2>Identity</h2>
   <div class="card" id="idCard">
     <div id="signedOut">
-      <button class="btn" id="amberBtn" style="margin-bottom:8px">Sign in with Amber (NIP-55)</button>
-      <button class="btn alt" id="nip07Btn" style="margin-bottom:8px">Sign in with extension (NIP-07)</button>
-      <button class="btn alt" id="genBtn" style="margin-bottom:8px">Create a new key</button>
+      <button class="btn" id="genBtn">Create a scan key</button>
+      <p class="small muted" style="margin:8px 0 14px">A fresh key just for scanning. Recommended — every scan you publish is
+        geotagged in public forever, so this should not be the identity you post from.</p>
+
       <details>
-        <summary class="muted">Paste an existing key</summary>
-        <div class="field" style="margin-top:10px">
-          <input id="nsecIn" type="password" placeholder="nsec1… or hex" autocomplete="off">
-        </div>
-        <button class="btn alt" id="nsecBtn">Use this key</button>
-        <p class="small danger" style="margin:9px 0 0">Kept in this browser only. Amber is safer — your key never leaves the signer.</p>
+        <summary class="muted">Use an existing signer</summary>
+        <p class="small danger" style="margin:10px 0">Pick a <b>separate profile</b>, not your main account. Whatever key
+          signs a scan gets a public record of where you were standing.</p>
+        <button class="btn alt" id="amberBtn" style="margin-bottom:8px">Amber (NIP-55)</button>
+        <button class="btn alt" id="nip07Btn">Browser extension (NIP-07)</button>
       </details>
     </div>
     <div id="backupBox" style="display:none;margin-top:12px;border-top:1px solid var(--line);padding-top:12px">
@@ -209,6 +209,19 @@ details summary{cursor:pointer;font-size:14px;padding:4px 0}
       <input id="relayIn" placeholder="wss://…">
       <button class="btn alt" id="relayAdd" style="width:auto;padding:11px 14px">Add</button>
     </div>
+  </div>
+
+  <h2>Location precision</h2>
+  <div class="card">
+    <div class="field">
+      <label for="precIn">Published to relays as</label>
+      <select id="precIn">
+        <option value="7">Street — about 76 m</option>
+        <option value="8">Building — about 19 m</option>
+        <option value="9">Exact — about 2.4 m</option>
+      </select>
+    </div>
+    <p class="small muted" id="precNote" style="margin:0"></p>
   </div>
 
   <h2>Media host</h2>
@@ -293,6 +306,7 @@ const state = {
   pool: new SimplePool(),
   relays: LS.get('relays', DEFAULT_RELAYS),
   blossom: LS.get('blossom','https://blossom.band'),
+  precision: Math.min(9,Math.max(7, LS.get('precision',8))),   // geohash chars published
   signer: null,          // 'nip07' | 'local'
   sk: null,              // Uint8Array when local
   pubkey: LS.get('pubkey', null),
@@ -487,17 +501,6 @@ $('#nip07Btn').onclick=async()=>{
     state.signer='nip07'; LS.set('pubkey',state.pubkey); LS.set('signer','nip07'); setIdentity();
   }catch(e){ alert('Sign-in refused.'); }
 };
-$('#nsecBtn').onclick=()=>{
-  const v=$('#nsecIn').value.trim(); if(!v) return;
-  try{
-    let sk;
-    if(v.startsWith('nsec')){ const d=nip19.decode(v); sk=d.data; }
-    else sk=Uint8Array.from(v.match(/.{2}/g).map(h=>parseInt(h,16)));
-    state.sk=sk; state.signer='local'; state.pubkey=getPublicKey(sk);
-    LS.set('pubkey',state.pubkey); LS.set('signer','local'); LS.set('sk',Array.from(sk));
-    $('#nsecIn').value=''; setIdentity();
-  }catch(e){ alert('That key did not parse.'); }
-};
 $('#signOutBtn').onclick=()=>{
   state.sk=null;state.pubkey=null;state.signer=null;
   LS.del('pubkey');LS.del('signer');LS.del('sk'); setIdentity();
@@ -550,7 +553,7 @@ function locate(){
   navigator.geolocation.getCurrentPosition(p=>{
     const {latitude:lat,longitude:lon}=p.coords;
     state.pos={lat,lon,gh:geohash(lat,lon,9)};
-    $('#geoLabel').textContent=state.pos.gh.slice(0,7)+' · ±'+Math.round(p.coords.accuracy)+'m';
+    $('#geoLabel').textContent=state.pos.gh.slice(0,state.precision)+' · fix ±'+Math.round(p.coords.accuracy)+'m';
     $('#locBtn').textContent='Find me';
     if(!map) initMap();
     map.setView([lat,lon],16);
@@ -679,6 +682,16 @@ $('#modeSeg').onclick=e=>{
   if(state.mode==='existing') renderMatches();
   checkReady();
 };
+function precNote(){
+  const m={7:'A scan says which street you were on.',8:'A scan says which building you were at.',
+           9:'A scan says exactly where you stood. Pinpoint, public, permanent.'};
+  $('#precNote').textContent=m[state.precision];
+  $('#precNote').className = state.precision===9 ? 'small danger' : 'small muted';
+}
+$('#precIn').onchange=e=>{
+  state.precision=parseInt(e.target.value,10);
+  LS.set('precision',state.precision); precNote();
+};
 $('#blossomIn').onchange=e=>{ state.blossom=e.target.value.trim().replace(/\/$/,''); LS.set('blossom',state.blossom); };
 
 function checkReady(){
@@ -726,14 +739,14 @@ $('#publishBtn').onclick=async()=>{
     let media=null;
     if(state.file){ say('Uploading photo…'); try{ media=await upload(state.file); } catch(e){ say('Photo upload failed — publishing without it. ('+e.message+')','err'); } }
 
-    const gh=state.pos.gh;
+    const gh=state.pos.gh.slice(0,state.precision);   // never publish finer than the setting
     const now=Math.floor(Date.now()/1000);
     let addr=state.chosen, title='';
 
     if(state.mode==='new'){
       title=$('#title').value.trim();
       if(!title){ say('Give it a name.','err'); btn.disabled=false; return; }
-      const d=gh.slice(0,9)+'-'+slug(title);
+      const d=gh+'-'+slug(title);
       const poi={
         kind:POI_KIND, created_at:now,
         content:$('#note').value.trim(),
@@ -741,7 +754,7 @@ $('#publishBtn').onclick=async()=>{
           ['d',d],['title',title],
           ['t',$('#kind').value],['t',APP_TAG],
           ...ghTags(gh),
-          ['location',gh.slice(0,7)],
+          ['location',gh.slice(0,5)],
           ['published_at',String(now)],
           ...(media?[['image',media.url]]:[])
         ]
@@ -805,6 +818,7 @@ async function loadMine(){
 /* ---------- go ---------- */
 initMap(); renderRelays(); setIdentity();
 $('#blossomIn').value=state.blossom;
+$('#precIn').value=String(state.precision); precNote();
 /* ---------- install prompt ----------
    preventDefault only so the button can fire it later; the deferred prompt is
    always either used or released, never left hanging. ------------------------*/
