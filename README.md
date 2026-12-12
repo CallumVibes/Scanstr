@@ -28,8 +28,9 @@ title over a scrim, and one without renders as a compact row — the list reads 
 what people have found. Amber is reserved for hand-placed locations and warnings, cyan for
 confirmations, so colour carries meaning rather than decoration.
 
-Dark CARTO basemap with a four-second fallback to standard OSM tiles if the host is
-unreachable. Tabs route on the hash so the phone's back button steps between them.
+The basemap is OSM's own tiles darkened with a CSS filter on the tile pane. Every keyless
+dark basemap now wants an API key, and CARTO serves a watermarked tile rather than
+failing, so a load-based fallback never fires. This keeps the map on one host. Tabs route on the hash so the phone's back button steps between them.
 Skeletons while relays answer, a toast and a short haptic on publish.
 
 ## Data model
@@ -102,9 +103,8 @@ Both pull their functions straight out of `index.html`, so they always exercise 
 ## Roadmap
 
 1. Vendor Leaflet and nostr-tools instead of loading from CDNs
-2. The collection layer proper — first-finder credit, streaks, rarity
-3. Comments on a POI (kind 1111) and zaps to the finder
-4. Report/hide flow — moderation is a mute list, not a database
+2. Comments on a POI (kind 1111) and zaps to the finder
+3. Report/hide flow — moderation is a mute list, not a database
 
 ## Privacy
 
@@ -162,6 +162,21 @@ real timing; the public relays do not. That trade is deliberate and worth knowin
 
 Queued scans show a **waiting to publish** chip on your own map, and the Me tab lists them
 with a *Send now* on each.
+
+## The collection
+
+Everything is derived from the local store, so it is instant, works offline, and needs no
+event kinds of its own — which matters when the data lives on public relays that know
+nothing about Scanstr.
+
+- **Scans**, **first finds** (places you registered) and **areas** (distinct 5-char geohash
+  cells) on the Me tab
+- **Streak** of consecutive local days with at least one scan. Yesterday keeps it alive;
+  a gap resets it. Several scans in one day count once.
+- **Rarity** from how many people have scanned a place: *only find*, *rarely scanned*,
+  *n scans*, *well known*
+- Finds you already hold carry a tick, and the Nearby heading reads *3 of 6 collected*
+- The detail view says whether you found it first
 
 ## Known limits
 

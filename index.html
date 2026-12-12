@@ -100,6 +100,11 @@ h2:first-child{margin-top:0}
 #intro{border-color:var(--magenta)}
 #map{height:36vh;min-height:220px;border-radius:var(--r);border:1.5px solid var(--line);background:var(--surface);margin-bottom:10px}
 .leaflet-container{background:#1C1133!important;font-family:inherit}
+/* tiles only — inverting the whole container would invert the markers too */
+.leaflet-tile-pane{filter:invert(1) hue-rotate(185deg) brightness(.82) contrast(1.08) saturate(.62)}
+#map{position:relative}
+#map::after{content:"";position:absolute;inset:0;pointer-events:none;z-index:450;
+  background:rgba(43,20,88,.26);mix-blend-mode:multiply;border-radius:inherit}
 .leaflet-control-attribution{background:rgba(28,17,51,.82)!important;color:var(--dim)!important;font-size:10px!important}
 .leaflet-control-attribution a{color:var(--dim)!important}
 .leaflet-popup-content-wrapper,.leaflet-popup-tip{background:var(--raised);color:var(--cream);border-radius:10px}
@@ -251,6 +256,16 @@ details summary{cursor:pointer;font-size:14px;padding:8px 0;color:var(--dim);fon
 .qrow .qs{font-size:12px;color:var(--amber);margin-top:3px;font-weight:700}
 .qrow button{flex:0 0 auto;padding:9px 12px;border-radius:10px;background:var(--raised);
   border:1.5px solid var(--line);font-size:12.5px;font-weight:700}
+.stats{display:flex;align-items:stretch}
+.stats div{flex:1;text-align:center;padding:2px 4px}
+.stats div+div{border-left:1.5px solid var(--line)}
+.stats b{display:block;font-size:27px;font-weight:800;letter-spacing:-.03em;line-height:1.1}
+.stats span{display:block;font-size:11.5px;color:var(--dim);margin-top:3px;font-weight:700}
+.stats .hot b{color:var(--magenta)}
+.got{position:absolute;top:10px;right:10px;z-index:3;width:28px;height:28px;border-radius:50%;
+  background:var(--cyan);display:grid;place-items:center}
+.got svg{width:17px;height:17px;stroke:#06201F;fill:none;stroke-width:3;stroke-linecap:round;stroke-linejoin:round}
+.plain{position:relative}
 .badge{display:inline-block;font-size:11px;font-weight:800;border-radius:999px;padding:3px 8px;
   background:var(--amber);color:#2A1500;margin-left:6px}
 </style>
@@ -343,7 +358,13 @@ details summary{cursor:pointer;font-size:14px;padding:8px 0;color:var(--dim);fon
   <div class="card">
     <button class="btn alt" id="installBtn" disabled>Install to home screen</button>
     <p class="small muted" id="installHint" style="margin:10px 0 0">If no prompt appears, use your browser menu, Add to Home screen.</p>
-    <p class="small muted" style="margin:7px 0 0">Build <b>v0.7</b> · if this says anything older you are on a cached copy.</p>
+    <p class="small muted" style="margin:7px 0 0">Build <b>v0.8</b> · if this says anything older you are on a cached copy.</p>
+  </div>
+
+  <h2>Collection</h2>
+  <div class="card" id="statCard">
+    <div class="stats" id="stats"></div>
+    <p class="small" id="streakLine" style="margin:13px 0 0"></p>
   </div>
 
   <h2>My scans</h2>
@@ -595,20 +616,11 @@ function initMap(){
   // No default locality: a start view centred on a real place tells every visitor
   // roughly where the app's users are. Open on the globe and wait for Find me.
   map=L.map('map',{zoomControl:false,attributionControl:true,worldCopyJump:true}).setView([20,0],1);
-  // dark basemap to sit under the night palette; fall back to standard OSM if
-  // the tile host is blocked (a Pi-hole or VPN DNS will do that)
-  let tilesOk=false;
-  const dark=L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',
-    {maxZoom:19,subdomains:'abcd',attribution:'&copy; OpenStreetMap, &copy; CARTO'});
-  dark.once('tileload',()=>{ tilesOk=true; });
-  dark.addTo(map);
-  setTimeout(()=>{
-    if(!tilesOk){
-      map.removeLayer(dark);
-      L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-        {maxZoom:19,attribution:'&copy; OpenStreetMap'}).addTo(map);
-    }
-  },4000);
+  // OSM's own tiles, darkened in CSS. Every keyless dark basemap worth using now
+  // wants an API key (CARTO serves a watermarked tile rather than failing, so a
+  // load-based fallback never fires), and this keeps the map on one host.
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+    {maxZoom:19,attribution:'&copy; OpenStreetMap'}).addTo(map);
   layer=L.layerGroup().addTo(map);
   map.on('click', e=>{
     if(!state.placing) return;
@@ -916,6 +928,13 @@ async function loadNearby(){
   renderNearby(); drawPois(); renderMatches();
 }
 
+let mine=new Set();
+function tick(){
+  const d=el('div','got');
+  d.innerHTML='<svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
+  d.title='You have scanned this';
+  return d;
+}
 function poiMeta(p){
   const n=p.scans||1;
   return (state.pos?dist(metres([state.pos.lat,state.pos.lon],[p.lat,p.lon]))+' away · ':'')
@@ -926,7 +945,7 @@ function poiChips(p){
   const c1=el('span','chip'); c1.textContent=p.cat; ch.append(c1);
   if(p.pending){ const c0=el('span','chip'); c0.style.cssText='background:var(--amber);color:#2A1500;border-color:transparent';
                  c0.textContent='waiting to publish'; ch.append(c0); }
-  else if((p.scans||1)===1){ const c2=el('span','chip fresh'); c2.textContent='fresh find'; ch.append(c2); }
+  else { const r=rarity(p); const c2=el('span','chip '+r.cls); c2.textContent=r.label; ch.append(c2); }
   return ch;
 }
 // with a photo the photo leads; without one, a compact row
@@ -940,6 +959,7 @@ function poiCard(p,onClick){
     const o=el('div','over');
     const n=el('b'); n.textContent=p.title; o.append(n);
     const m=el('div','meta'); m.textContent=poiMeta(p); o.append(m);
+    if(mine.has(p.addr)) s.append(tick());
     s.append(o); b.append(s);
     const foot=el('div'); foot.style.padding='10px 13px 12px'; foot.append(poiChips(p)); b.append(foot);
   } else {
@@ -953,6 +973,7 @@ function plainBody(p){
   const g=el('div','glyph');
   g.innerHTML='<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#A694C4" stroke-width="1.9" stroke-linecap="round"><path d="M12 21s7-5.6 7-11a7 7 0 1 0-14 0c0 5.4 7 11 7 11z"/><circle cx="12" cy="10" r="2.5"/></svg>';
   w.append(g);
+  if(mine.has(p.addr)) w.append(tick());
   const box=el('div'); box.style.minWidth='0';
   const n=el('b'); n.textContent=p.title; box.append(n);
   const m=el('div','meta'); m.textContent=poiMeta(p); box.append(m);
@@ -967,9 +988,11 @@ function sorted(){
   return arr;
 }
 function renderNearby(){
+  mine=stats().scanned;
   const box=$('#poiList'); box.textContent='';
   const arr=sorted();
-  $('#nearCount').textContent = arr.length?`(${arr.length})`:'';
+  const got=arr.filter(p=>mine.has(p.addr)).length;
+  $('#nearCount').textContent = arr.length ? `· ${got} of ${arr.length} collected` : '';
   if(!arr.length){
     const e=el('div','empty');
     e.textContent='Nothing scanned within about 7 km of here yet. Be first.';
@@ -1079,6 +1102,13 @@ function openFind(addr){
     + n+' scan'+(n===1?'':'s');
   pad.append(meta);
   pad.append(poiChips(p));
+
+  const prov=el('p','small muted'); prov.style.margin='11px 0 0';
+  const firstMine=localGet().some(s=>s.addr===addr&&s.first);
+  prov.textContent = firstMine
+    ? 'You found this one first.'
+    : 'First registered by '+(p.ev&&p.ev.pubkey?nip19.npubEncode(p.ev.pubkey).slice(0,12)+'…':'someone else');
+  pad.append(prov);
 
   if(p.note){ const nt=el('p'); nt.id='findNote'; nt.textContent=p.note; pad.append(nt); }
 
@@ -1338,13 +1368,13 @@ $('#publishBtn').onclick=async()=>{
       lat:state.pos.lat, lon:state.pos.lon, gh,
       cat:state.mode==='new'?$('#kind').value:(state.pois.get(addr)||{}).cat||'poi',
       note:state.mode==='new'?$('#note').value.trim():'',
-      d:addr.split(':')[2],
+      d:addr.split(':')[2], first:state.mode==='new',
       dueAt:now, events:(state.mode==='new'?[signedPoi,signedScan]:[signedScan])
     };
     queueAdd(entry);
     const ls=localGet(); ls.push({...entry,events:undefined,published:false,at:Math.floor(Date.now()/1000)});
     LS.set('localScans',ls);
-    mergeLocal(); renderNearby(); drawPois();
+    mergeLocal(); renderNearby(); drawPois(); renderStats();
 
     const mins=Math.round(delay/60);
     const whenTxt = delay===0 ? 'Publishing now.'
@@ -1366,6 +1396,59 @@ $('#publishBtn').onclick=async()=>{
   btn.disabled=false;
 };
 
+/* ---------- the collection ----------
+   Everything here is derived from the local store, so it is instant, works
+   offline, and needs no event kinds of its own — which matters because this
+   has to survive on public relays that know nothing about Scanstr. -------- */
+const dayOf = ts => Math.floor((ts - new Date().getTimezoneOffset()*-60)/86400);
+function stats(){
+  const ls=localGet();
+  const days=[...new Set(ls.map(s=>dayOf(s.at)))].sort((a,b)=>b-a);
+  let streak=0;
+  if(days.length){
+    const today=dayOf(Math.floor(Date.now()/1000));
+    if(days[0]===today||days[0]===today-1){
+      streak=1;
+      for(let i=1;i<days.length;i++){ if(days[i]===days[i-1]-1) streak++; else break; }
+    }
+  }
+  return {
+    total: ls.length,
+    firsts: ls.filter(s=>s.first).length,
+    areas: new Set(ls.map(s=>(s.gh||'').slice(0,5)).filter(Boolean)).size,
+    cats: new Set(ls.map(s=>s.cat).filter(Boolean)).size,
+    streak,
+    scanned: new Set(ls.map(s=>s.addr).filter(Boolean))
+  };
+}
+function renderStats(){
+  const s=stats(); const box=$('#stats'); if(!box) return;
+  box.textContent='';
+  const tile=(n,label,hot)=>{
+    const d=el('div', hot?'hot':'');
+    const b=el('b'); b.textContent=n; d.append(b);
+    const sp=el('span'); sp.textContent=label; d.append(sp);
+    return d;
+  };
+  box.append(tile(s.total,'scans'));
+  box.append(tile(s.firsts,'first finds', s.firsts>0));
+  box.append(tile(s.areas,'areas'));
+
+  const line=$('#streakLine');
+  if(s.streak>1){ line.className='small okTxt'; line.textContent=s.streak+' days running. Scan something today to keep it.'; }
+  else if(s.streak===1){ line.className='small muted'; line.textContent='Scanned today. Come back tomorrow to start a streak.'; }
+  else if(s.total){ line.className='small muted'; line.textContent='Streak broken. One scan starts it again.'; }
+  else { line.className='small muted'; line.textContent='Nothing collected yet. The first thing you scan in a place is credited to you.'; }
+}
+// how rare a find is, from how many people have scanned it
+function rarity(p){
+  const n=p.scans||1;
+  if(n===1) return {label:'only find', cls:'fresh'};
+  if(n<4)   return {label:'rarely scanned', cls:''};
+  if(n<12)  return {label:n+' scans', cls:''};
+  return {label:'well known', cls:''};
+}
+
 /* ---------- my scans ---------- */
 async function loadMine(){
   const box=$('#mineList');
@@ -1386,7 +1469,7 @@ async function loadMine(){
       c.append(bd); box.append(c);
     }
   };
-  renderLocal();
+  renderLocal(); renderStats();
   if(!state.pubkey) return;
   try{
     const evs=await state.pool.querySync(state.relays,
@@ -1418,7 +1501,7 @@ if(!LS.get('seenIntro',false)){
 $('#blossomIn').value=state.blossom;
 $('#precIn').value=String(state.precision); precNote();
 $('#delayIn').value=String(state.delay); delayNote();
-mergeLocal(); renderQueue(); renderNearby();
+mergeLocal(); renderQueue(); renderStats(); renderNearby();
 queueFlush();
 setInterval(()=>{ queueFlush(); renderQueue(); }, 60000);
 addEventListener('online', queueFlush);
