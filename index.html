@@ -1,129 +1,189 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en-GB">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Scanstr</title>
-<meta name="theme-color" content="#0b0d10">
+<meta name="theme-color" content="#1C1133">
+<meta name="description" content="Scan street art and points of interest. Published to nostr.">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icons/icon-192.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Scanstr">
-<meta name="description" content="Scan street art and points of interest. Published to nostr.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@85..110,500;85..110,700;85..110,800&display=swap">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
 <style>
+/* Miami dusk: violet night, sunset inks, cream type. The photographs are the
+   content; the interface is the frame around them. */
 :root{
-  --bg:#0b0d10; --panel:#14171c; --panel2:#1b1f26; --line:#262c35;
-  --fg:#e9edf2; --dim:#8d97a5; --accent:#39d98a; --accent2:#2b7fff; --warn:#ffb020;
-  --r:14px;
+  --night:#1C1133; --surface:#271A45; --raised:#32215A; --line:#453074;
+  --cream:#FBEFE3; --dim:#A694C4;
+  --magenta:#FF3D8B; --amber:#FFB13D; --cyan:#38E8E0;
+  --sun:linear-gradient(90deg,var(--magenta),var(--amber));
+  --r:16px; --rs:11px;
+  --tap:46px;
 }
 *{box-sizing:border-box}
 html,body{margin:0;height:100%}
 body{
-  background:var(--bg); color:var(--fg);
-  font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  background:var(--night); color:var(--cream);
+  font:500 16px/1.45 Archivo,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  font-stretch:100%;
   display:flex; flex-direction:column;
-  padding-bottom:env(safe-area-inset-bottom);
-  -webkit-text-size-adjust:100%;
+  -webkit-text-size-adjust:100%; -webkit-tap-highlight-color:transparent;
+  overscroll-behavior-y:none;
 }
-button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
-input,textarea,select{font:inherit;color:var(--fg);background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:11px 12px;width:100%}
-input:focus,textarea:focus{outline:2px solid var(--accent2);outline-offset:0}
-.btn{background:var(--accent);color:#06130c;font-weight:650;border-radius:12px;padding:13px 16px;width:100%;text-align:center}
-.btn.alt{background:var(--panel2);color:var(--fg);border:1px solid var(--line);font-weight:550}
-.btn:disabled{opacity:.45}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;-webkit-user-select:none;user-select:none}
+input,textarea,select{
+  font:inherit;color:var(--cream);background:var(--night);
+  border:1.5px solid var(--line);border-radius:var(--rs);padding:12px 13px;width:100%;
+  min-height:var(--tap);
+}
+select{appearance:none;background-image:linear-gradient(45deg,transparent 50%,var(--dim) 50%),linear-gradient(135deg,var(--dim) 50%,transparent 50%);
+  background-position:calc(100% - 18px) 21px,calc(100% - 13px) 21px;background-size:5px 5px;background-repeat:no-repeat}
+input:focus,textarea:focus,select:focus,button:focus-visible{outline:2.5px solid var(--cyan);outline-offset:1px}
+.btn{
+  background:var(--magenta);color:#2A0616;font-weight:800;letter-spacing:-.01em;
+  border-radius:var(--rs);padding:14px 16px;width:100%;text-align:center;min-height:var(--tap);
+  transition:transform .08s ease;
+}
+.btn:active{transform:translateY(2px)}
+.btn.alt{background:var(--raised);color:var(--cream);border:1.5px solid var(--line);font-weight:700}
+.btn.ghost{background:none;color:var(--cream);border:1.5px solid var(--line);font-weight:700}
+.btn:disabled{opacity:.4}
 .muted{color:var(--dim)}
-.small{font-size:13px}
-a{color:var(--accent2)}
+.small{font-size:13.5px;line-height:1.4}
+.danger{color:var(--amber)}
+a{color:var(--cyan)}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
 </head>
 <body>
 
 <style>
-header{padding:14px 16px calc(14px + env(safe-area-inset-top)) 16px;padding-top:calc(14px + env(safe-area-inset-top));
-  display:flex;align-items:center;gap:10px;border-bottom:1px solid var(--line);background:var(--panel)}
-header h1{font-size:17px;margin:0;letter-spacing:.3px;font-weight:700}
-header .dot{width:9px;height:9px;border-radius:50%;background:var(--dim);flex:0 0 auto}
-header .dot.on{background:var(--accent)}
-header .who{margin-left:auto;font-size:12px;color:var(--dim);max-width:42%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+header{
+  display:flex;align-items:center;gap:11px;
+  padding:13px 16px 13px;padding-top:calc(13px + env(safe-area-inset-top));
+  background:var(--surface);border-bottom:1.5px solid var(--line);
+}
+.mark{position:relative;font-weight:800;font-size:19px;letter-spacing:-.02em;font-stretch:110%}
+.mark::after{content:"";position:absolute;left:0;right:0;bottom:-5px;height:3px;background:var(--sun);border-radius:2px}
+.dot{width:9px;height:9px;border-radius:50%;background:var(--line);flex:0 0 auto;transition:background .3s}
+.dot.on{background:var(--cyan);box-shadow:0 0 9px var(--cyan)}
+.who{margin-left:auto;font-size:12.5px;color:var(--dim);max-width:44%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 </style>
 <header>
   <span class="dot" id="relayDot" title="relay status"></span>
-  <h1>SCANSTR</h1>
+  <span class="mark">SCANSTR</span>
   <span class="who" id="whoami">not signed in</span>
 </header>
 
 <style>
-main{flex:1;overflow-y:auto;overscroll-behavior:contain}
-.view{display:none;padding:14px 14px 90px 14px}
+main{flex:1;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
+.view{display:none;padding:16px 15px calc(96px + env(safe-area-inset-bottom)) 15px}
 .view.on{display:block}
-h2{font-size:15px;margin:0 0 10px;font-weight:650;letter-spacing:.2px}
-.card{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:13px;margin-bottom:12px}
+h2{font-size:14px;margin:22px 0 11px;font-weight:800;letter-spacing:.02em;font-stretch:105%}
+h2:first-child{margin-top:0}
+.card{background:var(--surface);border:1.5px solid var(--line);border-radius:var(--r);padding:14px;margin-bottom:12px}
 .row{display:flex;gap:10px;align-items:center}
-.field{margin-bottom:10px}
-.field label{display:block;font-size:12px;color:var(--dim);margin-bottom:5px}
+.field{margin-bottom:12px}
+.field:last-child{margin-bottom:0}
+.field label{display:block;font-size:12.5px;color:var(--dim);margin-bottom:6px;font-weight:700}
 </style>
 <main>
 
 <!-- ============ NEARBY ============ -->
 <style>
-#map{height:38vh;min-height:230px;border-radius:var(--r);border:1px solid var(--line);background:var(--panel2);margin-bottom:12px}
-.poi{display:flex;gap:11px;align-items:flex-start;background:var(--panel);border:1px solid var(--line);
-  border-radius:var(--r);padding:11px;margin-bottom:10px;width:100%;text-align:left}
-.poi img{width:62px;height:62px;border-radius:10px;object-fit:cover;background:var(--panel2);flex:0 0 auto}
-.poi .ph{width:62px;height:62px;border-radius:10px;background:var(--panel2);flex:0 0 auto;
-  display:grid;place-items:center;font-size:22px;color:var(--dim)}
-.poi b{display:block;font-size:15px;font-weight:600}
-.poi .meta{font-size:12px;color:var(--dim);margin-top:3px}
-.chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
-.chip{font-size:11px;background:var(--panel2);border:1px solid var(--line);border-radius:999px;padding:3px 8px;color:var(--dim)}
-.chip.n{color:var(--accent);border-color:#204a35}
-.empty{color:var(--dim);text-align:center;padding:26px 10px;font-size:14px}
+#intro{border-color:var(--magenta)}
+#map{height:36vh;min-height:220px;border-radius:var(--r);border:1.5px solid var(--line);background:var(--surface);margin-bottom:10px}
+.leaflet-container{background:#1C1133!important;font-family:inherit}
+.leaflet-control-attribution{background:rgba(28,17,51,.82)!important;color:var(--dim)!important;font-size:10px!important}
+.leaflet-control-attribution a{color:var(--dim)!important}
+.leaflet-popup-content-wrapper,.leaflet-popup-tip{background:var(--raised);color:var(--cream);border-radius:10px}
+
+/* A find with a photo gets the photo. One without gets a compact row. The list
+   should read like a wall of what people have found, not a settings screen. */
+.find{display:block;width:100%;text-align:left;padding:0;margin-bottom:12px;
+  border:1.5px solid var(--line);border-radius:var(--r);overflow:hidden;background:var(--surface);
+  transition:transform .08s ease}
+.find:active{transform:scale(.985)}
+.find .shot{position:relative;aspect-ratio:16/9;background:var(--raised)}
+.find .shot img{width:100%;height:100%;object-fit:cover;display:block}
+.find .shot::after{content:"";position:absolute;inset:auto 0 0 0;height:72%;
+  background:linear-gradient(transparent,rgba(28,17,51,.55) 42%,rgba(28,17,51,.96))}
+.find .over{position:absolute;left:12px;right:12px;bottom:10px;z-index:2}
+.find b{display:block;font-size:17px;font-weight:800;letter-spacing:-.015em;line-height:1.2}
+.find .meta{font-size:12.5px;color:var(--dim);margin-top:4px;font-weight:500}
+.find .over b,.find .over .meta{text-shadow:0 1px 6px rgba(28,17,51,.9)}
+.find .over .meta{color:#E6D8F5}
+.find .plain{display:flex;gap:12px;align-items:center;padding:13px}
+.find .glyph{width:46px;height:46px;border-radius:12px;flex:0 0 auto;display:grid;place-items:center;
+  background:var(--raised);border:1.5px solid var(--line)}
+.chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:7px}
+.chip{font-size:11px;font-weight:700;letter-spacing:.02em;border-radius:999px;padding:4px 9px;
+  background:rgba(69,48,116,.85);color:#D9C9F0;border:1px solid var(--line)}
+.chip.fresh{background:var(--magenta);color:#2A0616;border-color:transparent}
+.sel{outline:3px solid var(--cyan);outline-offset:-3px}
+.empty{color:var(--dim);text-align:center;padding:30px 16px;font-size:14.5px;line-height:1.5}
+/* skeletons: the list has shape before it has content */
+.skel{height:92px;border-radius:var(--r);margin-bottom:12px;border:1.5px solid var(--line);
+  background:linear-gradient(100deg,var(--surface) 30%,var(--raised) 50%,var(--surface) 70%);
+  background-size:220% 100%;animation:sweep 1.3s linear infinite}
+@keyframes sweep{to{background-position:-120% 0}}
 </style>
 <section class="view on" id="v-nearby">
-  <div class="card" id="intro" style="display:none;border-color:#2e3a46">
-    <p style="margin:0 0 10px;font-size:14px">Scans are public and permanent. Anyone can see where each one
+  <div class="card" id="intro" style="display:none">
+    <p style="margin:0 0 12px;font-size:14.5px;line-height:1.5">Scans are public and permanent. Anyone can see where each one
       was taken, and over time your key builds a record of where you go — that's the trade for a shared map.
       Scan with a key you're happy to have on it.</p>
     <button class="btn alt" id="introOk">Got it</button>
   </div>
+
   <div id="map"></div>
-  <div class="row" style="margin-bottom:8px">
+  <div class="row" style="margin-bottom:9px">
     <button class="btn alt" id="locBtn" style="flex:1">Find me</button>
     <button class="btn alt" id="refreshBtn" style="flex:1">Refresh</button>
   </div>
-  <button class="btn alt" id="manualBtn" style="margin-bottom:8px">Set location by hand</button>
-  <p class="small" id="locStatus" style="margin:0 0 12px;min-height:18px"></p>
-  <h2>Nearby finds <span class="muted small" id="nearCount"></span></h2>
+  <button class="btn ghost" id="manualBtn" style="margin-bottom:9px">Set location by hand</button>
+  <p class="small" id="locStatus" style="margin:0 0 14px;min-height:18px"></p>
+
+  <h2>Nearby finds <span class="muted" id="nearCount" style="font-weight:500"></span></h2>
   <div id="poiList"><div class="empty">Tap <b>Find me</b> to load what's been scanned around you.</div></div>
 </section>
 
 <!-- ============ SCAN ============ -->
 <style>
-#shot{width:100%;max-height:44vh;object-fit:cover;border-radius:var(--r);border:1px solid var(--line);display:none;margin-bottom:12px}
-.shotbox{border:1.5px dashed var(--line);border-radius:var(--r);padding:30px 14px;text-align:center;color:var(--dim);margin-bottom:12px}
-.shotbox .big{font-size:34px;display:block;margin-bottom:6px}
-.seg{display:flex;gap:6px;background:var(--panel2);border:1px solid var(--line);border-radius:12px;padding:4px;margin-bottom:12px}
-.seg button{flex:1;padding:9px 6px;border-radius:9px;font-size:13px;color:var(--dim)}
-.seg button.on{background:var(--panel);color:var(--fg);font-weight:600}
-#matchList .poi{padding:9px}
-.sel{outline:2px solid var(--accent)}
-.status{font-size:13px;margin-top:10px;min-height:20px}
-.status.err{color:var(--warn)}
-.status.ok{color:var(--accent)}
-.warnTxt{color:var(--warn)}
-.okTxt{color:var(--accent)}
-.nudge{outline:2px solid var(--warn);outline-offset:0}
+#shot{width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:var(--r);border:1.5px solid var(--line);display:none;margin-bottom:12px}
+.shotbox{display:grid;place-items:center;align-content:center;gap:7px;aspect-ratio:3/2;
+  border:2px dashed var(--line);border-radius:var(--r);color:var(--dim);margin-bottom:12px;
+  background:var(--surface);text-align:center;padding:16px}
+.shotbox .lens{width:54px;height:54px;border-radius:50%;background:var(--sun);display:grid;place-items:center;margin-bottom:4px}
+.shotbox strong{color:var(--cream);font-size:16px;font-weight:800}
+.seg{display:flex;gap:5px;background:var(--surface);border:1.5px solid var(--line);border-radius:13px;padding:5px;margin-bottom:12px}
+.seg button{flex:1;padding:11px 6px;border-radius:9px;font-size:13.5px;color:var(--dim);font-weight:700;min-height:0}
+.seg button.on{background:var(--raised);color:var(--cream);box-shadow:inset 0 0 0 1.5px var(--line)}
+.status{font-size:13.5px;margin-top:11px;min-height:20px;line-height:1.4}
+.status.err{color:var(--amber)}
+.status.ok{color:var(--cyan)}
+.warnTxt{color:var(--amber)}
+.okTxt{color:var(--cyan)}
+.nudge{outline:2.5px solid var(--amber)}
 </style>
 <section class="view" id="v-scan">
   <h2>New scan</h2>
 
   <label class="shotbox" id="shotbox" for="file">
-    <span class="big">&#128247;</span>
-    Take a photo of the art or place
-    <div class="small" style="margin-top:4px">camera or gallery</div>
+    <span class="lens" aria-hidden="true">
+      <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#2A0616" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M3 8a2 2 0 0 1 2-2h2.2l1.3-2h7l1.3 2H19a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>
+        <circle cx="12" cy="12.5" r="3.6"/>
+      </svg>
+    </span>
+    <strong>Photograph the find</strong>
+    <span class="small">Camera or gallery. Metadata is stripped before upload.</span>
   </label>
   <input type="file" id="file" accept="image/*" capture="environment" hidden>
   <img id="shot" alt="your photo">
@@ -137,7 +197,7 @@ h2{font-size:15px;margin:0 0 10px;font-weight:650;letter-spacing:.2px}
     <div class="card">
       <div class="field">
         <label for="title">Name</label>
-        <input id="title" placeholder="e.g. Gasworks mural, Blueschool St">
+        <input id="title" placeholder="Gasworks mural, Blueschool St">
       </div>
       <div class="field">
         <label for="kind">Category</label>
@@ -152,20 +212,20 @@ h2{font-size:15px;margin:0 0 10px;font-weight:650;letter-spacing:.2px}
         </select>
       </div>
       <div class="field">
-        <label for="note">Note <span class="muted">(optional)</span></label>
-        <textarea id="note" rows="2" placeholder="Artist, story, what to look for…"></textarea>
+        <label for="note">Note <span class="muted" style="font-weight:500">optional</span></label>
+        <textarea id="note" rows="2" placeholder="Artist, story, what to look for"></textarea>
       </div>
     </div>
   </div>
 
   <div id="existFields" style="display:none">
-    <div id="matchList"><div class="empty">Find your location first, then pick the place you're standing at.</div></div>
+    <div id="matchList"><div class="empty">Set your location first, then pick the place you're standing at.</div></div>
   </div>
 
   <div class="card">
     <div class="row" style="justify-content:space-between">
-      <span class="small muted">Location</span>
-      <span class="small" id="geoLabel">unknown</span>
+      <span class="small muted" style="font-weight:700">Location</span>
+      <span class="small" id="geoLabel">not set</span>
     </div>
   </div>
 
@@ -175,55 +235,58 @@ h2{font-size:15px;margin:0 0 10px;font-weight:650;letter-spacing:.2px}
 
 <!-- ============ ME ============ -->
 <style>
-#relayList div{display:flex;gap:8px;align-items:center;font-size:13px;padding:5px 0;border-bottom:1px solid var(--line)}
+#relayList div{display:flex;gap:9px;align-items:center;font-size:13.5px;padding:8px 0;border-bottom:1px solid var(--line)}
 #relayList div:last-child{border:0}
 #relayList .st{margin-left:auto;font-size:11px;color:var(--dim)}
-.danger{color:var(--warn)}
-details summary{cursor:pointer;font-size:14px;padding:4px 0}
+#relayList button{color:var(--dim);padding:6px;font-size:15px}
+details summary{cursor:pointer;font-size:14px;padding:8px 0;color:var(--dim);font-weight:700}
+.mine{border:1.5px solid var(--line);border-radius:var(--r);overflow:hidden;margin-bottom:12px;background:var(--surface)}
+.mine img{width:100%;aspect-ratio:16/10;object-fit:cover;display:block}
+.mine .body{padding:12px 13px}
 </style>
 <section class="view" id="v-me">
   <h2>Identity</h2>
   <div class="card" id="idCard">
     <div id="signedOut">
       <button class="btn" id="genBtn">Create a scan key</button>
-      <p class="small muted" style="margin:8px 0 14px">A fresh key just for scanning. Recommended — every scan you publish is
+      <p class="small muted" style="margin:10px 0 14px">A fresh key just for scanning. Recommended — every scan you publish is
         geotagged in public forever, so this should not be the identity you post from.</p>
 
       <details>
-        <summary class="muted">Use an existing signer</summary>
+        <summary>Use an existing signer</summary>
         <p class="small danger" style="margin:10px 0">Pick a <b>separate profile</b>, not your main account. Whatever key
           signs a scan gets a public record of where you were standing.</p>
-        <button class="btn alt" id="amberBtn" style="margin-bottom:8px">Amber (NIP-55)</button>
+        <button class="btn alt" id="amberBtn" style="margin-bottom:9px">Amber (NIP-55)</button>
         <button class="btn alt" id="nip07Btn">Browser extension (NIP-07)</button>
       </details>
     </div>
-    <div id="backupBox" style="display:none;margin-top:12px;border-top:1px solid var(--line);padding-top:12px">
-      <div class="small danger" style="font-weight:650;margin-bottom:6px">Back this up now — it is shown once</div>
-      <div class="small" id="backupNsec" style="word-break:break-all;background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:10px;margin-bottom:8px"></div>
-      <div class="row">
-        <button class="btn alt" id="copyNsec" style="flex:1">Copy</button>
-        <button class="btn alt" id="hideNsec" style="flex:1">I've saved it</button>
-      </div>
-      <p class="small muted" style="margin:8px 0 0">Lose this and the scans published under it are gone for good. Clearing site data clears the key.</p>
-    </div>
     <div id="signedIn" style="display:none">
-      <div class="small muted">signed in as</div>
-      <div class="small" id="npubOut" style="word-break:break-all;margin:4px 0 10px"></div>
+      <div class="small muted" style="font-weight:700">signed in as</div>
+      <div class="small" id="npubOut" style="word-break:break-all;margin:5px 0 12px"></div>
       <div class="row">
         <button class="btn alt" id="rotateBtn" style="flex:1">Rotate key</button>
         <button class="btn alt" id="signOutBtn" style="flex:1">Sign out</button>
       </div>
-      <p class="small muted" id="rotateNote" style="margin:9px 0 0">Rotating gives you a fresh identity. Scans already
+      <p class="small muted" id="rotateNote" style="margin:10px 0 0">Rotating gives you a fresh identity. Scans already
         published stay under the old key and cannot be moved.</p>
+    </div>
+    <div id="backupBox" style="display:none;margin-top:14px;border-top:1.5px solid var(--line);padding-top:14px">
+      <div class="small danger" style="font-weight:800;margin-bottom:7px">Back this up now — it is shown once</div>
+      <div class="small" id="backupNsec" style="word-break:break-all;background:var(--night);border:1.5px solid var(--line);border-radius:var(--rs);padding:11px;margin-bottom:9px"></div>
+      <div class="row">
+        <button class="btn alt" id="copyNsec" style="flex:1">Copy</button>
+        <button class="btn alt" id="hideNsec" style="flex:1">I've saved it</button>
+      </div>
+      <p class="small muted" style="margin:9px 0 0">Lose this and the scans published under it are gone for good. Clearing site data clears the key.</p>
     </div>
   </div>
 
   <h2>Relays</h2>
   <div class="card">
     <div id="relayList"></div>
-    <div class="row" style="margin-top:10px">
-      <input id="relayIn" placeholder="wss://…">
-      <button class="btn alt" id="relayAdd" style="width:auto;padding:11px 14px">Add</button>
+    <div class="row" style="margin-top:11px">
+      <input id="relayIn" placeholder="wss://">
+      <button class="btn alt" id="relayAdd" style="width:auto;padding:12px 16px">Add</button>
     </div>
   </div>
 
@@ -237,7 +300,7 @@ details summary{cursor:pointer;font-size:14px;padding:4px 0}
         <option value="9">Exact — about 2.4 m</option>
       </select>
     </div>
-    <p class="small muted" id="precNote" style="margin:0"></p>
+    <p class="small muted" id="precNote" style="margin:11px 0 0"></p>
   </div>
 
   <h2>Media host</h2>
@@ -246,14 +309,14 @@ details summary{cursor:pointer;font-size:14px;padding:4px 0}
       <label for="blossomIn">Blossom server</label>
       <input id="blossomIn" value="https://blossom.band">
     </div>
-    <p class="small muted" style="margin:0">Photos are uploaded here and the URL goes in the note. Nothing is stored by this app.</p>
+    <p class="small muted" style="margin:11px 0 0">Photos go here, stripped of metadata and resized. The URL goes in the note.</p>
   </div>
 
   <h2>App</h2>
   <div class="card">
     <button class="btn alt" id="installBtn" disabled>Install to home screen</button>
-    <p class="small muted" id="installHint" style="margin:9px 0 0">If no prompt appears, use your browser menu &rarr; Add to Home screen.</p>
-    <p class="small muted" style="margin:9px 0 0">Build <b>v0.4</b> &middot; if this says v0.1 you are on a cached copy.</p>
+    <p class="small muted" id="installHint" style="margin:10px 0 0">If no prompt appears, use your browser menu, Add to Home screen.</p>
+    <p class="small muted" style="margin:7px 0 0">Build <b>v0.5</b> · if this says anything older you are on a cached copy.</p>
   </div>
 
   <h2>My scans</h2>
@@ -261,40 +324,64 @@ details summary{cursor:pointer;font-size:14px;padding:4px 0}
 </section>
 
 <style>
-#amberOv{position:fixed;inset:0;background:rgba(5,7,10,.82);display:none;place-items:center;padding:20px;z-index:1000}
-#amberOv .box{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:18px;max-width:420px;width:100%}
-#amberOv h3{margin:0 0 8px;font-size:16px}
-#amberPaste{display:none;margin-top:10px}
+#amberOv{position:fixed;inset:0;background:rgba(14,8,26,.88);display:none;place-items:center;padding:20px;z-index:1000}
+#amberOv .box{background:var(--surface);border:1.5px solid var(--line);border-radius:var(--r);padding:19px;max-width:420px;width:100%}
+#amberOv h3{margin:0 0 9px;font-size:17px;font-weight:800}
+#amberPaste{display:none;margin-top:11px}
 </style>
 <div id="amberOv" role="dialog" aria-modal="true" aria-labelledby="amberTitle">
   <div class="box">
     <h3 id="amberTitle">Waiting for Amber</h3>
-    <p class="small muted" id="amberMsg" style="margin:0 0 12px"></p>
+    <p class="small muted" id="amberMsg" style="margin:0 0 13px"></p>
     <button class="btn" id="amberDone">Paste result</button>
     <div id="amberPaste">
-      <div class="field" style="margin-top:10px"><input id="amberIn" placeholder="paste Amber's result"></div>
+      <div class="field" style="margin-top:11px"><input id="amberIn" placeholder="paste Amber's result"></div>
       <button class="btn alt" id="amberOk">Use it</button>
     </div>
-    <button class="btn alt" id="amberCancel" style="margin-top:8px">Cancel</button>
+    <button class="btn alt" id="amberCancel" style="margin-top:9px">Cancel</button>
   </div>
 </div>
 </main>
 
 <style>
-nav{position:fixed;left:0;right:0;bottom:0;display:flex;background:var(--panel);
-  border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom);z-index:900}
-nav button{flex:1;padding:11px 4px 12px;font-size:11px;color:var(--dim);display:grid;gap:3px;justify-items:center}
-nav button .ic{font-size:20px;line-height:1}
-nav button.on{color:var(--accent)}
+#toast{position:fixed;left:14px;right:14px;bottom:calc(84px + env(safe-area-inset-bottom));z-index:1100;
+  background:var(--raised);border:1.5px solid var(--line);border-radius:13px;padding:13px 15px;
+  font-size:14.5px;font-weight:700;box-shadow:0 10px 30px rgba(10,4,20,.6);
+  opacity:0;transform:translateY(12px);pointer-events:none;transition:opacity .22s ease,transform .22s ease}
+#toast.on{opacity:1;transform:none}
+#toast.good{border-color:var(--cyan)}
+#toast.bad{border-color:var(--amber)}
+</style>
+<div id="toast" role="status" aria-live="polite"></div>
+
+<style>
+nav{position:fixed;left:0;right:0;bottom:0;display:flex;gap:4px;padding:7px 10px;
+  padding-bottom:calc(7px + env(safe-area-inset-bottom));
+  background:var(--surface);border-top:1.5px solid var(--line);z-index:900}
+nav button{flex:1;padding:8px 4px 7px;font-size:11px;font-weight:700;color:var(--dim);
+  display:grid;gap:4px;justify-items:center;border-radius:12px;min-height:var(--tap)}
+nav button svg{width:23px;height:23px;stroke:currentColor;fill:none;stroke-width:1.9;
+  stroke-linecap:round;stroke-linejoin:round}
+nav button.on{color:var(--magenta);background:rgba(255,61,139,.12)}
 </style>
 <nav>
-  <button class="on" data-view="nearby"><span class="ic">&#128506;</span>Nearby</button>
-  <button data-view="scan"><span class="ic">&#128248;</span>Scan</button>
-  <button data-view="me"><span class="ic">&#128100;</span>Me</button>
+  <button class="on" data-view="nearby" aria-label="Nearby">
+    <svg viewBox="0 0 24 24"><path d="M9 3.5 3.5 6v14.5L9 18l6 2.5 5.5-2.5V3.5L15 6z"/><path d="M9 3.5V18M15 6v14.5"/></svg>
+    Nearby
+  </button>
+  <button data-view="scan" aria-label="Scan">
+    <svg viewBox="0 0 24 24"><path d="M3 8.5V5a2 2 0 0 1 2-2h3.5M21 8.5V5a2 2 0 0 0-2-2h-3.5M3 15.5V19a2 2 0 0 0 2 2h3.5M21 15.5V19a2 2 0 0 1-2 2h-3.5"/><circle cx="12" cy="12" r="3.4"/></svg>
+    Scan
+  </button>
+  <button data-view="me" aria-label="Me">
+    <svg viewBox="0 0 24 24"><circle cx="12" cy="8.5" r="3.8"/><path d="M4.8 20a7.2 7.2 0 0 1 14.4 0"/></svg>
+    Me
+  </button>
 </nav>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script type="module">
+
 import {
   SimplePool, finalizeEvent, getPublicKey, nip19, generateSecretKey
 } from 'https://cdn.jsdelivr.net/npm/nostr-tools@2.10.4/+esm';
@@ -402,14 +489,30 @@ const dist = m => m<1000 ? m+' m' : (m/1000).toFixed(m<10000?1:0)+' km';
 
 /* ---------- nav ---------- */
 const views={nearby:$('#v-nearby'),scan:$('#v-scan'),me:$('#v-me')};
+function showView(name){
+  if(!views[name]) name='nearby';
+  document.querySelectorAll('nav button').forEach(x=>x.classList.toggle('on',x.dataset.view===name));
+  Object.entries(views).forEach(([k,v])=>v.classList.toggle('on',k===name));
+  main.scrollTop=0;
+  if(name==='nearby' && map) setTimeout(()=>map.invalidateSize(),60);
+  if(name==='me') loadMine();
+}
+const main=document.querySelector('main');
 document.querySelectorAll('nav button').forEach(b=>{
-  b.onclick=()=>{
-    document.querySelectorAll('nav button').forEach(x=>x.classList.toggle('on',x===b));
-    Object.entries(views).forEach(([k,v])=>v.classList.toggle('on',k===b.dataset.view));
-    if(b.dataset.view==='nearby' && map) setTimeout(()=>map.invalidateSize(),60);
-    if(b.dataset.view==='me') loadMine();
-  };
+  // route on the hash so the phone's back button steps between tabs
+  b.onclick=()=>{ const v=b.dataset.view; if(location.hash.slice(1)!==v) location.hash=v; else showView(v); };
 });
+addEventListener('hashchange',()=>showView(location.hash.slice(1)));
+
+/* ---------- toast ---------- */
+let toastT=null;
+function toast(msg,kind=''){
+  const t=$('#toast');
+  t.textContent=msg; t.className='on '+kind;
+  clearTimeout(toastT);
+  toastT=setTimeout(()=>{ t.className=kind; },3600);
+}
+function buzz(ms){ try{ navigator.vibrate && navigator.vibrate(ms); }catch(e){} }
 
 /* ---------- map ---------- */
 let map=null, meMarker=null, layer=null;
@@ -417,7 +520,20 @@ function initMap(){
   // No default locality: a start view centred on a real place tells every visitor
   // roughly where the app's users are. Open on the globe and wait for Find me.
   map=L.map('map',{zoomControl:false,attributionControl:true,worldCopyJump:true}).setView([20,0],1);
-  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'&copy; OpenStreetMap'}).addTo(map);
+  // dark basemap to sit under the night palette; fall back to standard OSM if
+  // the tile host is blocked (a Pi-hole or VPN DNS will do that)
+  let tilesOk=false;
+  const dark=L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',
+    {maxZoom:19,subdomains:'abcd',attribution:'&copy; OpenStreetMap, &copy; CARTO'});
+  dark.once('tileload',()=>{ tilesOk=true; });
+  dark.addTo(map);
+  setTimeout(()=>{
+    if(!tilesOk){
+      map.removeLayer(dark);
+      L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+        {maxZoom:19,attribution:'&copy; OpenStreetMap'}).addTo(map);
+    }
+  },4000);
   layer=L.layerGroup().addTo(map);
   map.on('click', e=>{
     if(!state.placing) return;
@@ -432,7 +548,7 @@ function drawPois(){
   if(!layer) return;
   layer.clearLayers();
   for(const [addr,p] of state.pois){
-    const m=L.circleMarker([p.lat,p.lon],{radius:8,color:'#39d98a',weight:2,fillColor:'#39d98a',fillOpacity:.45});
+    const m=L.circleMarker([p.lat,p.lon],{radius:8,color:'#FF3D8B',weight:2.5,fillColor:'#FF3D8B',fillOpacity:.45});
     m.bindPopup(`<b>${esc(p.title)}</b><br>${p.scans||1} scan${(p.scans||1)===1?'':'s'}`);
     m.addTo(layer);
   }
@@ -584,8 +700,8 @@ function renderRelays(){
   const box=$('#relayList'); box.textContent='';
   state.relays.forEach(url=>{
     const d=el('div'); d.append(document.createTextNode(url));
-    const st=el('span','st'); st.textContent='–'; st.dataset.url=url; d.append(st);
-    const x=el('button'); x.textContent='✕'; x.className='muted';
+    const x=el('button'); x.textContent='✕'; x.className='muted'; x.style.marginLeft='auto';
+    x.setAttribute('aria-label','Remove '+url);
     x.onclick=()=>{ state.relays=state.relays.filter(r=>r!==url); LS.set('relays',state.relays); renderRelays(); };
     d.append(x); box.append(d);
   });
@@ -609,8 +725,8 @@ function setPos(lat,lon,{manual=false,accuracy=null}={}){
   if(!map) initMap();
   map.setView([lat,lon], manual?map.getZoom():16);
   const style = manual
-    ? {radius:7,color:'#ffb020',fillColor:'#ffb020',fillOpacity:.9}
-    : {radius:7,color:'#2b7fff',fillColor:'#2b7fff',fillOpacity:.9};
+    ? {radius:8,color:'#FFB13D',weight:3,fillColor:'#FFB13D',fillOpacity:.85}
+    : {radius:8,color:'#38E8E0',weight:3,fillColor:'#38E8E0',fillOpacity:.85};
   if(meMarker){ meMarker.setLatLng([lat,lon]); meMarker.setStyle(style); }
   else meMarker=L.circleMarker([lat,lon],style).addTo(map);
   loadNearby(); checkReady();
@@ -688,7 +804,9 @@ function parsePoi(ev){
 async function loadNearby(){
   if(!state.pos) return;
   const cells=ghBlock(state.pos.gh.slice(0,5));   // 3x3 block of ~5 km cells
-  $('#nearCount').textContent='loading…';
+  $('#nearCount').textContent='loading';
+  const lb=$('#poiList');
+  if(!state.pois.size){ lb.textContent=''; for(let i=0;i<3;i++) lb.append(el('div','skel')); }
   let evs=[];
   try{
     evs=await state.pool.querySync(state.relays,{kinds:[POI_KIND],'#g':cells,limit:500},{maxWait:5000});
@@ -720,23 +838,47 @@ async function loadNearby(){
   renderNearby(); drawPois(); renderMatches();
 }
 
-function poiCard(p,onClick){
-  const b=el('button','poi');
-  if(p.image){ const i=el('img'); i.src=p.image; i.loading='lazy'; i.alt=''; b.append(i); }
-  else { const d=el('div','ph'); d.textContent='◉'; b.append(d); }
-  const box=el('div'); box.style.minWidth='0';
-  const n=el('b'); n.textContent=p.title; box.append(n);
-  const m=el('div','meta');
-  m.textContent = (state.pos?dist(metres([state.pos.lat,state.pos.lon],[p.lat,p.lon]))+' away · ':'')
-                + (p.scans||1)+' scan'+((p.scans||1)===1?'':'s');
-  box.append(m);
+function poiMeta(p){
+  const n=p.scans||1;
+  return (state.pos?dist(metres([state.pos.lat,state.pos.lon],[p.lat,p.lon]))+' away · ':'')
+       + n+' scan'+(n===1?'':'s');
+}
+function poiChips(p){
   const ch=el('div','chips');
   const c1=el('span','chip'); c1.textContent=p.cat; ch.append(c1);
-  if((p.scans||1)===1){ const c2=el('span','chip n'); c2.textContent='fresh find'; ch.append(c2); }
-  box.append(ch);
-  b.append(box);
+  if((p.scans||1)===1){ const c2=el('span','chip fresh'); c2.textContent='fresh find'; ch.append(c2); }
+  return ch;
+}
+// with a photo the photo leads; without one, a compact row
+function poiCard(p,onClick){
+  const b=el('button','find');
+  if(p.image){
+    const s=el('div','shot');
+    const i=el('img'); i.src=p.image; i.loading='lazy'; i.decoding='async'; i.alt='';
+    i.onerror=()=>{ s.remove(); b.prepend(plainBody(p)); };
+    s.append(i);
+    const o=el('div','over');
+    const n=el('b'); n.textContent=p.title; o.append(n);
+    const m=el('div','meta'); m.textContent=poiMeta(p); o.append(m);
+    s.append(o); b.append(s);
+    const foot=el('div'); foot.style.padding='10px 13px 12px'; foot.append(poiChips(p)); b.append(foot);
+  } else {
+    b.append(plainBody(p));
+  }
   if(onClick) b.onclick=()=>onClick(p,b);
   return b;
+}
+function plainBody(p){
+  const w=el('div','plain');
+  const g=el('div','glyph');
+  g.innerHTML='<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#A694C4" stroke-width="1.9" stroke-linecap="round"><path d="M12 21s7-5.6 7-11a7 7 0 1 0-14 0c0 5.4 7 11 7 11z"/><circle cx="12" cy="10" r="2.5"/></svg>';
+  w.append(g);
+  const box=el('div'); box.style.minWidth='0';
+  const n=el('b'); n.textContent=p.title; box.append(n);
+  const m=el('div','meta'); m.textContent=poiMeta(p); box.append(m);
+  box.append(poiChips(p));
+  w.append(box);
+  return w;
 }
 
 function sorted(){
@@ -916,12 +1058,16 @@ $('#publishBtn').onclick=async()=>{
     await Promise.any(state.pool.publish(state.relays,signedScan));
 
     say('Published. '+(state.mode==='new'?'New place is on the map.':'Added to '+title),'ok');
+    toast(state.mode==='new'?'Published — new place on the map':'Published — added to '+title,'good');
+    buzz([18,40,28]);
     state.file=null; state.chosen=null;
     $('#file').value=''; $('#shot').style.display='none'; $('#shotbox').style.display='block';
     $('#title').value=''; $('#note').value='';
     loadNearby();
   }catch(e){
     say('Failed: '+e.message,'err');
+    toast('Not published: '+e.message,'bad');
+    buzz(90);
   }
   btn.disabled=false;
 };
@@ -937,12 +1083,15 @@ async function loadMine(){
     box.textContent='';
     if(!evs.length){ const e=el('div','empty'); e.textContent='No scans published yet.'; box.append(e); return; }
     evs.sort((a,b)=>b.created_at-a.created_at).forEach(ev=>{
-      const c=el('div','card');
+      const c=el('div','mine');
       const u=(ev.content.match(/https?:\/\/\S+/)||[])[0];
-      if(u){ const i=el('img'); i.src=u; i.style.cssText='width:100%;border-radius:10px;margin-bottom:8px'; i.loading='lazy'; i.alt=''; c.append(i); }
-      const t=el('div'); t.textContent=ev.content.split('\n')[0]; c.append(t);
-      const m=el('div','small muted'); m.textContent=new Date(ev.created_at*1000).toLocaleString(); c.append(m);
-      box.append(c);
+      if(u){ const i=el('img'); i.src=u; i.loading='lazy'; i.decoding='async'; i.alt='';
+             i.onerror=()=>i.remove(); c.append(i); }
+      const bd=el('div','body');
+      const t=el('div'); t.style.fontWeight='700'; t.textContent=ev.content.split('\n')[0]; bd.append(t);
+      const m=el('div','small muted'); m.style.marginTop='3px';
+      m.textContent=new Date(ev.created_at*1000).toLocaleString(); bd.append(m);
+      c.append(bd); box.append(c);
     });
   }catch(e){
     box.textContent=''; const x=el('div','empty'); x.textContent='Could not reach relays.'; box.append(x);
@@ -951,6 +1100,7 @@ async function loadMine(){
 
 /* ---------- go ---------- */
 initMap(); renderRelays(); setIdentity();
+showView(location.hash.slice(1)||'nearby');
 if(!LS.get('seenIntro',false)){
   $('#intro').style.display='block';
   $('#introOk').onclick=()=>{ $('#intro').style.display='none'; LS.set('seenIntro',true); if(map) map.invalidateSize(); };
@@ -981,6 +1131,7 @@ window.addEventListener('appinstalled',()=>{ $('#installHint').textContent='Inst
 if(matchMedia('(display-mode: standalone)').matches){ $('#installHint').textContent='Running as an installed app.'; }
 
 if('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(()=>{});
+
 </script>
 </body>
 </html>

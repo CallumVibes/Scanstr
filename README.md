@@ -14,6 +14,24 @@ icons/icon-512.png
 icons/icon-512-maskable.png
 ```
 
+## Design
+
+Miami dusk, after the GTA reference: deep violet rather than the near-black-plus-one-neon
+default, sunset magenta and amber as the two inks, cream type. Archivo throughout, one
+family, weight and width doing the work instead of a second face.
+
+- `--night #1C1133` `--surface #271A45` `--raised #32215A` `--line #453074`
+- `--cream #FBEFE3` `--magenta #FF3D8B` `--amber #FFB13D` `--cyan #38E8E0`
+
+The photographs are the content, so a find with a photo renders as a 16:9 tile with the
+title over a scrim, and one without renders as a compact row — the list reads as a wall of
+what people have found. Amber is reserved for hand-placed locations and warnings, cyan for
+confirmations, so colour carries meaning rather than decoration.
+
+Dark CARTO basemap with a four-second fallback to standard OSM tiles if the host is
+unreachable. Tabs route on the hash so the phone's back button steps between them.
+Skeletons while relays answer, a toast and a short haptic on publish.
+
 ## Data model
 
 Two event types. Nothing is stored by the app itself — relays are the backend.
@@ -133,6 +151,6 @@ instead of trusting whatever the GPS reports.
   until you move.
 - Leaflet and nostr-tools load from CDNs. On a network that blocks them (Pi-hole, some
   VPN DNS) the app will not boot at all. Vendoring them into the repo would fix it.
-- No image compression; big uploads on mobile data
+- No further image compression beyond the 1600px / q85 re-encode; big uploads on mobile data
 - Leaflet default marker images are not used (circle markers instead) to avoid 404s
 - Service worker caches the shell only; tiles and photos always hit the network
