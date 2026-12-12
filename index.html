@@ -192,6 +192,11 @@ h2:first-child{margin-top:0}
   </label>
   <input type="file" id="file" accept="image/*" capture="environment" hidden>
   <img id="shot" alt="your photo">
+  <div id="aiBox" style="display:none;margin-bottom:12px">
+    <button class="btn alt" id="aiBtn">Suggest details</button>
+    <p class="small muted" id="aiNote" style="margin:9px 0 0">Sends the photo to the description service. It fills in the
+      category and note; the name stays yours.</p>
+  </div>
 
   <div class="seg" id="modeSeg">
     <button class="on" data-mode="new">Register new</button>
@@ -354,11 +359,21 @@ details summary{cursor:pointer;font-size:14px;padding:8px 0;color:var(--dim);fon
     <p class="small muted" style="margin:11px 0 0">Photos go here, stripped of metadata and resized. The URL goes in the note.</p>
   </div>
 
+  <h2>Photo descriptions</h2>
+  <div class="card">
+    <div class="field">
+      <label for="aiUrlIn">Describe-proxy URL</label>
+      <input id="aiUrlIn" placeholder="https://your-worker.workers.dev" inputmode="url">
+    </div>
+    <p class="small muted" style="margin:11px 0 0">Optional. With a URL set, the scan screen offers to fill in the
+      category and note from the photo. Nothing is sent unless you tap that button.</p>
+  </div>
+
   <h2>App</h2>
   <div class="card">
     <button class="btn alt" id="installBtn" disabled>Install to home screen</button>
     <p class="small muted" id="installHint" style="margin:10px 0 0">If no prompt appears, use your browser menu, Add to Home screen.</p>
-    <p class="small muted" style="margin:7px 0 0">Build <b>v0.8</b> · if this says anything older you are on a cached copy.</p>
+    <p class="small muted" style="margin:7px 0 0">Build <b>v0.9</b> · if this says anything older you are on a cached copy.</p>
   </div>
 
   <h2>Collection</h2>
@@ -502,6 +517,8 @@ const state = {
   blossom: LS.get('blossom','https://blossom.band'),
   precision: Math.min(9,Math.max(7, LS.get('precision',8))),   // geohash chars published
   delay: LS.get('delay',2),      // index into DELAY_RANGES
+  aiUrl: LS.get('aiUrl',''),     // describe-proxy; empty disables the feature
+  alt: '',                       // alt text for the current photo
   signer: null,          // 'nip07' | 'local'
   sk: null,              // Uint8Array when local
   pubkey: LS.get('pubkey', null),
@@ -1013,10 +1030,12 @@ function renderMatches(){
 /* ---------- photo ---------- */
 $('#file').onchange=e=>{
   const f=e.target.files[0]; if(!f) return;
-  state.file=f;
+  state.file=f; state.alt='';
   const img=$('#shot'); img.src=URL.createObjectURL(f); img.style.display='block';
   $('#shotbox').style.display='none';
-  checkReady();
+  $('#aiNote').className='small muted';
+  $('#aiNote').textContent='Sends the photo to the description service. It fills in the category and note; the name stays yours.';
+  syncAiBox(); checkReady();
 };
 $('#modeSeg').onclick=e=>{
   const b=e.target.closest('button'); if(!b) return;
@@ -1040,6 +1059,52 @@ $('#precIn').onchange=e=>{
 function delayNote(){ $('#delayNote').textContent=DELAY_TEXT[state.delay];
   $('#delayNote').className = state.delay===0 ? 'small danger' : 'small muted'; }
 $('#delayIn').onchange=e=>{ state.delay=parseInt(e.target.value,10); LS.set('delay',state.delay); delayNote(); };
+$('#aiUrlIn').onchange=e=>{
+  state.aiUrl=e.target.value.trim().replace(/\/$/,''); LS.set('aiUrl',state.aiUrl); syncAiBox();
+};
+function syncAiBox(){ $('#aiBox').style.display = (state.aiUrl && state.file) ? 'block' : 'none'; }
+
+/* ---------- suggest details ----------
+   Opt-in per photo, never automatic: the request tells a third party where you
+   are right now, which is exactly what the publish delay exists to avoid. The
+   model is not asked to name the place — a confident wrong name is worse than
+   no name, and naming is the part worth doing yourself. ------------------- */
+const blobToDataUrl = b => new Promise((res,rej)=>{
+  const r=new FileReader(); r.onload=()=>res(r.result); r.onerror=()=>rej(new Error('could not read the photo')); r.readAsDataURL(b);
+});
+$('#aiBtn').onclick=async()=>{
+  if(!state.file||!state.aiUrl) return;
+  const btn=$('#aiBtn'), note=$('#aiNote');
+  btn.disabled=true; btn.textContent='Looking at the photo';
+  note.className='small muted'; note.textContent='';
+  try{
+    const clean=await stripMetadata(state.file);      // same stripped copy that gets published
+    const dataUrl=await blobToDataUrl(clean);
+    const res=await fetch(state.aiUrl,{
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({image:dataUrl})
+    });
+    const out=await res.json().catch(()=>({}));
+    if(!res.ok) throw new Error(out.error||('service said '+res.status));
+
+    if(out.category){
+      const opt=[...$('#kind').options].find(o=>o.value===out.category);
+      if(opt) $('#kind').value=out.category;
+    }
+    if(out.description && !$('#note').value.trim()) $('#note').value=out.description;
+    state.alt=out.alt||out.description||'';
+    if(state.alt) $('#shot').alt=state.alt;
+
+    note.className='small okTxt';
+    note.textContent='Filled in. Edit anything that is wrong, and give it a name.';
+    buzz(14);
+  }catch(e){
+    note.className='small warnTxt';
+    note.textContent='Could not describe it: '+e.message.replace(/\.$/,'')+'. Fill it in yourself.';
+  }
+  btn.disabled=false; btn.textContent='Suggest details';
+};
+
 $('#blossomIn').onchange=e=>{ state.blossom=e.target.value.trim().replace(/\/$/,''); LS.set('blossom',state.blossom); };
 
 function checkReady(){
@@ -1357,7 +1422,8 @@ $('#publishBtn').onclick=async()=>{
         : `Scanned ${title}`) + (media?`\n\n${media.url}`:'') + `\n\n#${APP_TAG}`,
       tags:[
         ['a',addr],['t',APP_TAG],...ghTags(gh),
-        ...(media?[['imeta',`url ${media.url}`,`m ${media.type}`,`x ${media.x}`]]:[])
+        ...(media?[['imeta',`url ${media.url}`,`m ${media.type}`,`x ${media.x}`,
+                    ...(state.alt?[`alt ${state.alt}`]:[])]]:[])
       ]
     };
     const signedScan=await sign(scan);
@@ -1384,8 +1450,9 @@ $('#publishBtn').onclick=async()=>{
     toast(delay===0?'Publishing now':'Scanned — publishing later','good');
     buzz([18,40,28]);
     if(delay===0) queueFlush();
-    state.file=null; state.chosen=null;
+    state.file=null; state.chosen=null; state.alt='';
     $('#file').value=''; $('#shot').style.display='none'; $('#shotbox').style.display='block';
+    syncAiBox();
     $('#title').value=''; $('#note').value='';
     loadNearby();
   }catch(e){
@@ -1501,6 +1568,7 @@ if(!LS.get('seenIntro',false)){
 $('#blossomIn').value=state.blossom;
 $('#precIn').value=String(state.precision); precNote();
 $('#delayIn').value=String(state.delay); delayNote();
+$('#aiUrlIn').value=state.aiUrl; syncAiBox();
 mergeLocal(); renderQueue(); renderStats(); renderNearby();
 queueFlush();
 setInterval(()=>{ queueFlush(); renderQueue(); }, 60000);

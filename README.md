@@ -178,6 +178,23 @@ nothing about Scanstr.
 - Finds you already hold carry a tick, and the Nearby heading reads *3 of 6 collected*
 - The detail view says whether you found it first
 
+## Photo descriptions (optional)
+
+With a describe-proxy URL set on the Me tab, the scan screen offers **Suggest details**:
+it fills the category and note from the photo and writes alt text into the scan's `imeta`
+tag. Nothing is sent unless that button is tapped — an automatic call would tell a third
+party where you are the moment you scan, which is what the publish delay exists to stop.
+
+The model is explicitly told **not to name the place** — no street, city, artist or title.
+It cannot know them, a confident wrong name is worse than none, and naming is the part
+worth doing yourself. Fifty finds called "Colourful Geometric Mural" would make the map
+worse.
+
+`worker/` holds a Cloudflare Worker that keeps the ppq.ai key server-side and exposes only
+this one operation, with per-IP and daily limits. See `worker/README.md`. The key must
+never go in `index.html`: the repo is public, the page is static, and scrapers find
+published keys in minutes.
+
 ## Known limits
 
 - Search covers a 3x3 block of ~5 km cells, so roughly 7 km out. Beyond that you see nothing

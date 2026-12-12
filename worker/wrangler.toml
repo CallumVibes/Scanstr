@@ -1,0 +1,12 @@
+# Only needed if you deploy with the wrangler CLI instead of the dashboard.
+# The key is a secret, never a var here:  wrangler secret put PPQ_API_KEY
+name = "scanstr-describe"
+main = "worker.js"
+compatibility_date = "2026-01-01"
+
+[vars]
+ALLOWED_ORIGINS = "https://callumvibes.github.io"
+MODEL = "claude-sonnet-5.5"
+HOURLY_PER_IP = "30"
+DAILY_TOTAL = "2000"
+MAX_BYTES = "1600000"
