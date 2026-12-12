@@ -83,6 +83,12 @@ h2{font-size:15px;margin:0 0 10px;font-weight:650;letter-spacing:.2px}
 .empty{color:var(--dim);text-align:center;padding:26px 10px;font-size:14px}
 </style>
 <section class="view on" id="v-nearby">
+  <div class="card" id="intro" style="display:none;border-color:#2e3a46">
+    <p style="margin:0 0 10px;font-size:14px">Scans are public and permanent. Anyone can see where each one
+      was taken, and over time your key builds a record of where you go — that's the trade for a shared map.
+      Scan with a key you're happy to have on it.</p>
+    <button class="btn alt" id="introOk">Got it</button>
+  </div>
   <div id="map"></div>
   <div class="row" style="margin-bottom:12px">
     <button class="btn alt" id="locBtn" style="flex:1">Find me</button>
@@ -817,6 +823,10 @@ async function loadMine(){
 
 /* ---------- go ---------- */
 initMap(); renderRelays(); setIdentity();
+if(!LS.get('seenIntro',false)){
+  $('#intro').style.display='block';
+  $('#introOk').onclick=()=>{ $('#intro').style.display='none'; LS.set('seenIntro',true); if(map) map.invalidateSize(); };
+}
 $('#blossomIn').value=state.blossom;
 $('#precIn').value=String(state.precision); precNote();
 /* ---------- install prompt ----------
