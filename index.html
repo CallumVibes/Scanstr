@@ -308,8 +308,10 @@ const B32='0123456789bcdefghjkmnpqrstuvwxyz';
 function geohash(lat,lon,len=9){
   let la=[-90,90], lo=[-180,180], hash='', bit=0, ch=0, even=true;
   while(hash.length<len){
-    if(even){ const mid=(lo[0]+lo[1])/2; if(lon>mid){ch=(ch<<1)+1;lo[0]=mid;} else {ch=ch<<1;lo[1]=mid;} }
-    else    { const mid=(la[0]+la[1])/2; if(lat>mid){ch=(ch<<1)+1;la[0]=mid;} else {ch=ch<<1;la[1]=mid;} }
+    // >= not > : on an exact midpoint (0,0 and the equator/meridian lines)
+    // strict > drops into the wrong half and produces 7zzzz instead of s0000
+    if(even){ const mid=(lo[0]+lo[1])/2; if(lon>=mid){ch=(ch<<1)+1;lo[0]=mid;} else {ch=ch<<1;lo[1]=mid;} }
+    else    { const mid=(la[0]+la[1])/2; if(lat>=mid){ch=(ch<<1)+1;la[0]=mid;} else {ch=ch<<1;la[1]=mid;} }
     even=!even;
     if(++bit===5){ hash+=B32[ch]; bit=0; ch=0; }
   }
@@ -330,6 +332,33 @@ function ghDecode(gh){
 }
 // one g tag per prefix length so relays can answer prefix searches
 const ghTags = gh => Array.from({length:gh.length},(_,i)=>['g',gh.slice(0,i+1)]);
+
+/* geohash neighbours — a single cell cuts off at its own border, which inside a
+   city means finds one street over are invisible. Query the 3x3 block instead. */
+const GH_NEIGHBOUR={
+  n:['p0r21436x8zb9dcf5h7kjnmqesgutwvy','bc01fg45238967deuvhjyznpkmstqrwx'],
+  s:['14365h7k9dcfesgujnmqp0r2twvyx8zb','238967debc01fg45kmstqrwxuvhjyznp'],
+  e:['bc01fg45238967deuvhjyznpkmstqrwx','p0r21436x8zb9dcf5h7kjnmqesgutwvy'],
+  w:['238967debc01fg45kmstqrwxuvhjyznp','14365h7k9dcfesgujnmqp0r2twvyx8zb']
+};
+const GH_BORDER={
+  n:['prxz','bcfguvyz'], s:['028b','0145hjnp'],
+  e:['bcfguvyz','prxz'],  w:['0145hjnp','028b']
+};
+function ghAdjacent(hash,dir){
+  hash=hash.toLowerCase();
+  const last=hash.slice(-1), type=hash.length%2;
+  let parent=hash.slice(0,-1);
+  if(GH_BORDER[dir][type].indexOf(last)!==-1 && parent) parent=ghAdjacent(parent,dir);
+  const i=GH_NEIGHBOUR[dir][type].indexOf(last);
+  return i<0 ? hash : parent+B32[i];
+}
+function ghBlock(gh){
+  const n=ghAdjacent(gh,'n'), s=ghAdjacent(gh,'s');
+  const out=[gh, n, s, ghAdjacent(gh,'e'), ghAdjacent(gh,'w'),
+             ghAdjacent(n,'e'), ghAdjacent(n,'w'), ghAdjacent(s,'e'), ghAdjacent(s,'w')];
+  return [...new Set(out)];
+}
 function metres(a,b){
   const R=6371000, dLa=(b[0]-a[0])*Math.PI/180, dLo=(b[1]-a[1])*Math.PI/180;
   const la1=a[0]*Math.PI/180, la2=b[0]*Math.PI/180;
@@ -352,7 +381,7 @@ document.querySelectorAll('nav button').forEach(b=>{
 /* ---------- map ---------- */
 let map=null, meMarker=null, layer=null;
 function initMap(){
-  map=L.map('map',{zoomControl:false,attributionControl:true}).setView([52.056,-2.715],13);
+  map=L.map('map',{zoomControl:false,attributionControl:true}).setView([52.4797,-1.9026],11);
   L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'&copy; OpenStreetMap'}).addTo(map);
   layer=L.layerGroup().addTo(map);
 }
@@ -553,12 +582,11 @@ function parsePoi(ev){
 
 async function loadNearby(){
   if(!state.pos) return;
-  const area=state.pos.gh.slice(0,5);            // ~5 km cell
-  const neighbours=[area];                        // v0.1: single cell, no edge handling
+  const cells=ghBlock(state.pos.gh.slice(0,5));   // 3x3 block of ~5 km cells
   $('#nearCount').textContent='loading…';
   let evs=[];
   try{
-    evs=await state.pool.querySync(state.relays,{kinds:[POI_KIND],'#g':neighbours,limit:200},{maxWait:4000});
+    evs=await state.pool.querySync(state.relays,{kinds:[POI_KIND],'#g':cells,limit:500},{maxWait:5000});
   }catch(e){ console.warn(e); }
   $('#relayDot').classList.add('on');
 
@@ -615,7 +643,11 @@ function renderNearby(){
   const box=$('#poiList'); box.textContent='';
   const arr=sorted();
   $('#nearCount').textContent = arr.length?`(${arr.length})`:'';
-  if(!arr.length){ const e=el('div','empty'); e.textContent='Nothing scanned around here yet. Be first.'; box.append(e); return; }
+  if(!arr.length){
+    const e=el('div','empty');
+    e.textContent='Nothing scanned within about 7 km of here yet. Be first.';
+    box.append(e); return;
+  }
   arr.forEach(p=>box.append(poiCard(p)));
 }
 function renderMatches(){

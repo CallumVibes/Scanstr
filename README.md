@@ -66,20 +66,25 @@ Four ways in, on the Me tab:
   kept in `localStorage`.
 - **Paste an existing key** — same storage. Throwaway keys only.
 
+## Tests
+
+`node tests/t1-geohash.mjs` — encode/decode and the neighbour block, with fixtures
+cross-checked against an independent bit-interleaving encoder. The test pulls the
+functions straight out of `index.html`, so it always exercises shipped code.
+
 ## Roadmap
 
-1. Geohash neighbour cells — right now a search covers one ~5 km cell, so finds just over
-   a cell boundary are invisible
-2. POI detail view: all scans of one place, side by side, newest first
-3. "Fresh find" / streak mechanics — what makes it a game rather than a map
-4. Comments on a POI (kind 1111) and zaps to the finder
-5. Offline queue: scan with no signal, publish when back
-6. Image resize before upload (phone photos are 4 MB+)
-7. Report/hide flow — moderation is a mute list, not a database
+1. POI detail view: all scans of one place, side by side, newest first
+2. "Fresh find" / streak mechanics — what makes it a game rather than a map
+3. Comments on a POI (kind 1111) and zaps to the finder
+4. Offline queue: scan with no signal, publish when back
+5. Image resize before upload (phone photos are 4 MB+)
+6. Report/hide flow — moderation is a mute list, not a database
 
-## Known limits in v0.1
+## Known limits
 
-- One geohash cell per search (see roadmap 2)
+- Search covers a 3x3 block of ~5 km cells, so roughly 7 km out. Beyond that you see nothing
+  until you move.
 - No image compression; big uploads on mobile data
 - Leaflet default marker images are not used (circle markers instead) to avoid 404s
 - Service worker caches the shell only; tiles and photos always hit the network
