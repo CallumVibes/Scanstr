@@ -381,7 +381,9 @@ document.querySelectorAll('nav button').forEach(b=>{
 /* ---------- map ---------- */
 let map=null, meMarker=null, layer=null;
 function initMap(){
-  map=L.map('map',{zoomControl:false,attributionControl:true}).setView([52.4797,-1.9026],11);
+  // No default locality: a start view centred on a real place tells every visitor
+  // roughly where the app's users are. Open on the globe and wait for Find me.
+  map=L.map('map',{zoomControl:false,attributionControl:true,worldCopyJump:true}).setView([20,0],1);
   L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'&copy; OpenStreetMap'}).addTo(map);
   layer=L.layerGroup().addTo(map);
 }

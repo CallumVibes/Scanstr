@@ -74,12 +74,27 @@ functions straight out of `index.html`, so it always exercises shipped code.
 
 ## Roadmap
 
-1. POI detail view: all scans of one place, side by side, newest first
-2. "Fresh find" / streak mechanics — what makes it a game rather than a map
-3. Comments on a POI (kind 1111) and zaps to the finder
-4. Offline queue: scan with no signal, publish when back
-5. Image resize before upload (phone photos are 4 MB+)
-6. Report/hide flow — moderation is a mute list, not a database
+1. **Location precision setting** — cap published `g` tags at geohash7 (±76 m) or 8 (±19 m)
+   instead of always 9, so a scan says "this street" rather than "this doorway"
+2. POI detail view: all scans of one place, side by side, newest first
+3. "Fresh find" / streak mechanics — what makes it a game rather than a map
+4. Comments on a POI (kind 1111) and zaps to the finder
+5. Offline queue: scan with no signal, publish when back
+6. Image resize before upload (phone photos are 4 MB+)
+7. Report/hide flow — moderation is a mute list, not a database
+
+## Privacy
+
+The map opens on the globe, not on a locality — a default view centred on a real place
+tells every visitor roughly where the app's users are.
+
+The sharper leak is in the events themselves. A scan carries `g` tags down to geohash9
+(about 2.4 m) signed by your pubkey, published to public relays, permanently. Scan
+something at or near home and you have pinned your key to your front door for anyone
+who queries that relay. Treat scanning as a public act, and use a key you are happy to
+have geolocated.
+
+Roadmap item 1 is a precision setting for exactly this.
 
 ## Known limits
 
