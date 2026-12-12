@@ -102,11 +102,9 @@ Both pull their functions straight out of `index.html`, so they always exercise 
 ## Roadmap
 
 1. Vendor Leaflet and nostr-tools instead of loading from CDNs
-2. "Fresh find" / streak mechanics — what makes it a game rather than a map
+2. The collection layer proper — first-finder credit, streaks, rarity
 3. Comments on a POI (kind 1111) and zaps to the finder
-4. Offline queue: scan with no signal, publish when back
-5. Image resize before upload (phone photos are 4 MB+)
-6. Report/hide flow — moderation is a mute list, not a database
+4. Report/hide flow — moderation is a mute list, not a database
 
 ## Privacy
 
@@ -143,6 +141,27 @@ location provider at all, so the browser's "approximate location" fails outright
 
 Hand placement is often the better option anyway: you choose exactly what gets published
 instead of trusting whatever the GPS reports.
+
+## Local first, public later
+
+A scan is saved locally and shown immediately; the relays get it after a delay you set
+(default 2–12 hours, randomised). This does three jobs with one mechanism:
+
+- **Privacy.** The public record never says where you were *right now*. `created_at` is
+  stamped with the publish time, not the scan time — otherwise the delay would be
+  pointless, because the event would still carry the true moment.
+- **Responsiveness.** Your count, your collection and your map update the instant you
+  scan, which a collection game needs.
+- **Offline.** No signal is the same case as not due yet. The queue drains on an interval,
+  when the app regains focus, and on the `online` event.
+
+Events are signed at scan time, not flush time, so Amber is never asked for a signature
+hours later with the app closed. The photo uploads at scan time for the same reason — the
+event cannot be signed until its image URL exists. So the Blossom server does learn the
+real timing; the public relays do not. That trade is deliberate and worth knowing.
+
+Queued scans show a **waiting to publish** chip on your own map, and the Me tab lists them
+with a *Send now* on each.
 
 ## Known limits
 

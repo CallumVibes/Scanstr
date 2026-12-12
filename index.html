@@ -243,6 +243,16 @@ details summary{cursor:pointer;font-size:14px;padding:8px 0;color:var(--dim);fon
 .mine{border:1.5px solid var(--line);border-radius:var(--r);overflow:hidden;margin-bottom:12px;background:var(--surface)}
 .mine img{width:100%;aspect-ratio:16/10;object-fit:cover;display:block}
 .mine .body{padding:12px 13px}
+.qrow{display:flex;gap:11px;align-items:center;background:var(--surface);
+  border:1.5px solid var(--line);border-radius:var(--r);padding:11px;margin-bottom:10px}
+.qrow img{width:52px;height:52px;border-radius:10px;object-fit:cover;flex:0 0 auto;background:var(--raised)}
+.qrow .qt{min-width:0;flex:1}
+.qrow b{display:block;font-size:14.5px;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.qrow .qs{font-size:12px;color:var(--amber);margin-top:3px;font-weight:700}
+.qrow button{flex:0 0 auto;padding:9px 12px;border-radius:10px;background:var(--raised);
+  border:1.5px solid var(--line);font-size:12.5px;font-weight:700}
+.badge{display:inline-block;font-size:11px;font-weight:800;border-radius:999px;padding:3px 8px;
+  background:var(--amber);color:#2A1500;margin-left:6px}
 </style>
 <section class="view" id="v-me">
   <h2>Identity</h2>
@@ -303,6 +313,23 @@ details summary{cursor:pointer;font-size:14px;padding:8px 0;color:var(--dim);fon
     <p class="small muted" id="precNote" style="margin:11px 0 0"></p>
   </div>
 
+  <h2>Publishing delay</h2>
+  <div class="card">
+    <div class="field">
+      <label for="delayIn">Scans reach relays</label>
+      <select id="delayIn">
+        <option value="0">Immediately</option>
+        <option value="1">After 1–3 hours</option>
+        <option value="2">After 2–12 hours</option>
+        <option value="3">After 12–36 hours</option>
+      </select>
+    </div>
+    <p class="small muted" id="delayNote" style="margin:11px 0 0"></p>
+  </div>
+
+  <h2>Waiting to publish <span class="muted" id="queueCount" style="font-weight:500"></span></h2>
+  <div id="queueList"></div>
+
   <h2>Media host</h2>
   <div class="card">
     <div class="field">
@@ -316,7 +343,7 @@ details summary{cursor:pointer;font-size:14px;padding:8px 0;color:var(--dim);fon
   <div class="card">
     <button class="btn alt" id="installBtn" disabled>Install to home screen</button>
     <p class="small muted" id="installHint" style="margin:10px 0 0">If no prompt appears, use your browser menu, Add to Home screen.</p>
-    <p class="small muted" style="margin:7px 0 0">Build <b>v0.6</b> · if this says anything older you are on a cached copy.</p>
+    <p class="small muted" style="margin:7px 0 0">Build <b>v0.7</b> · if this says anything older you are on a cached copy.</p>
   </div>
 
   <h2>My scans</h2>
@@ -453,6 +480,7 @@ const state = {
   relays: LS.get('relays', DEFAULT_RELAYS),
   blossom: LS.get('blossom','https://blossom.band'),
   precision: Math.min(9,Math.max(7, LS.get('precision',8))),   // geohash chars published
+  delay: LS.get('delay',2),      // index into DELAY_RANGES
   signer: null,          // 'nip07' | 'local'
   sk: null,              // Uint8Array when local
   pubkey: LS.get('pubkey', null),
@@ -884,6 +912,7 @@ async function loadNearby(){
       }
     }catch(e){ console.warn(e); }
   }
+  mergeLocal();
   renderNearby(); drawPois(); renderMatches();
 }
 
@@ -895,7 +924,9 @@ function poiMeta(p){
 function poiChips(p){
   const ch=el('div','chips');
   const c1=el('span','chip'); c1.textContent=p.cat; ch.append(c1);
-  if((p.scans||1)===1){ const c2=el('span','chip fresh'); c2.textContent='fresh find'; ch.append(c2); }
+  if(p.pending){ const c0=el('span','chip'); c0.style.cssText='background:var(--amber);color:#2A1500;border-color:transparent';
+                 c0.textContent='waiting to publish'; ch.append(c0); }
+  else if((p.scans||1)===1){ const c2=el('span','chip fresh'); c2.textContent='fresh find'; ch.append(c2); }
   return ch;
 }
 // with a photo the photo leads; without one, a compact row
@@ -983,6 +1014,9 @@ $('#precIn').onchange=e=>{
   state.precision=parseInt(e.target.value,10);
   LS.set('precision',state.precision); precNote();
 };
+function delayNote(){ $('#delayNote').textContent=DELAY_TEXT[state.delay];
+  $('#delayNote').className = state.delay===0 ? 'small danger' : 'small muted'; }
+$('#delayIn').onchange=e=>{ state.delay=parseInt(e.target.value,10); LS.set('delay',state.delay); delayNote(); };
 $('#blossomIn').onchange=e=>{ state.blossom=e.target.value.trim().replace(/\/$/,''); LS.set('blossom',state.blossom); };
 
 function checkReady(){
@@ -1157,6 +1191,86 @@ async function upload(file){
   return {url:j.url||`${state.blossom}/${x}`, x, type:file.type||'image/jpeg', size:file.size};
 }
 
+/* ---------- the queue ----------
+   A scan is saved locally and shown immediately, and reaches the relays later.
+   That keeps the game responsive while the public record never says where you
+   were right now. created_at is set to the publish time, not the scan time —
+   otherwise the delay would be pointless, since the event would carry the true
+   moment anyway. The photo is uploaded at scan time (the Blossom server sees
+   that timing; the public relays do not), because the event cannot be signed
+   until its image URL is known, and deferring the signature would mean an
+   Amber prompt hours later with the app closed. -----------------------------*/
+const DELAY_RANGES = {0:[0,0], 1:[1,3], 2:[2,12], 3:[12,36]};
+const DELAY_TEXT = {
+  0:'Scans go straight to the relays. Anyone watching sees where you are as you scan.',
+  1:'A short delay. Enough that a scan is not a live position report.',
+  2:'The default. Your scans appear hours after you were there.',
+  3:'A long delay. Your map fills in a day or so behind you.'
+};
+function delaySeconds(){
+  const [lo,hi]=DELAY_RANGES[state.delay]||DELAY_RANGES[2];
+  if(hi===0) return 0;
+  return Math.round((lo + Math.random()*(hi-lo))*3600);
+}
+const queueGet = () => LS.get('queue',[]);
+const queueSet = q => LS.set('queue',q);
+const localGet = () => LS.get('localScans',[]);
+
+function queueAdd(entry){ const q=queueGet(); q.push(entry); queueSet(q); renderQueue(); }
+
+async function queueFlush(){
+  const q=queueGet(); if(!q.length) return;
+  const now=Math.floor(Date.now()/1000);
+  const due=q.filter(e=>e.dueAt<=now);
+  if(!due.length) return;
+  let sent=0;
+  for(const e of due){
+    try{
+      for(const ev of e.events) await Promise.any(state.pool.publish(state.relays,ev));
+      sent++;
+      const left=queueGet().filter(x=>x.id!==e.id); queueSet(left);
+      const ls=localGet().map(x=>x.id===e.id?{...x,published:true}:x); LS.set('localScans',ls);
+    }catch(err){ /* leave it queued; try again next pass */ }
+  }
+  if(sent){ renderQueue(); toast(sent+' scan'+(sent===1?'':'s')+' published','good'); }
+}
+
+function renderQueue(){
+  const box=$('#queueList'); if(!box) return;
+  const q=queueGet().sort((a,b)=>a.dueAt-b.dueAt);
+  $('#queueCount').textContent = q.length?'('+q.length+')':'';
+  box.textContent='';
+  if(!q.length){ const e=el('div','empty'); e.textContent='Nothing waiting. Scans publish on the delay you set.'; box.append(e); return; }
+  const now=Math.floor(Date.now()/1000);
+  for(const e of q){
+    const r=el('div','qrow');
+    if(e.image){ const i=el('img'); i.src=e.image; i.loading='lazy'; i.alt=''; i.onerror=()=>i.remove(); r.append(i); }
+    const t=el('div','qt');
+    const b=el('b'); b.textContent=e.title; t.append(b);
+    const s=el('div','qs');
+    const mins=Math.round((e.dueAt-now)/60);
+    s.textContent = mins<=0 ? 'publishing shortly'
+      : mins<60 ? 'in '+mins+' min' : 'in '+Math.round(mins/60)+' h';
+    t.append(s); r.append(t);
+    const btn=el('button'); btn.textContent='Send now';
+    btn.onclick=async()=>{
+      btn.disabled=true; btn.textContent='Sending';
+      const q2=queueGet().map(x=>x.id===e.id?{...x,dueAt:0}:x); queueSet(q2);
+      await queueFlush();
+    };
+    r.append(btn); box.append(r);
+  }
+}
+
+/* local finds appear on your own map straight away, marked as not yet public */
+function mergeLocal(){
+  for(const s of localGet()){
+    if(!s.addr||state.pois.has(s.addr)) continue;
+    state.pois.set(s.addr,{addr:s.addr,d:s.d,lat:s.lat,lon:s.lon,gh:s.gh,title:s.title,
+      cat:s.cat,image:s.image,note:s.note,scans:1,scanEvents:[],pending:!s.published});
+  }
+}
+
 /* ---------- publish ---------- */
 const slug = s => s.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,40) || 'poi';
 
@@ -1179,7 +1293,8 @@ $('#publishBtn').onclick=async()=>{
     }
 
     const gh=state.pos.gh.slice(0,state.precision);   // never publish finer than the setting
-    const now=Math.floor(Date.now()/1000);
+    const delay=delaySeconds();
+    const now=Math.floor(Date.now()/1000)+delay;   // stamped for when it will actually go out
     let addr=state.chosen, title='';
 
     if(state.mode==='new'){
@@ -1198,9 +1313,8 @@ $('#publishBtn').onclick=async()=>{
           ...(media?[['image',media.url]]:[])
         ]
       };
-      say('Publishing place…');
-      const signedPoi=await sign(poi);
-      await Promise.any(state.pool.publish(state.relays,signedPoi));
+      say('Signing…');
+      var signedPoi=await sign(poi);
       addr=`${POI_KIND}:${signedPoi.pubkey}:${d}`;
     } else {
       title=state.pois.get(addr)?.title||'this place';
@@ -1216,13 +1330,30 @@ $('#publishBtn').onclick=async()=>{
         ...(media?[['imeta',`url ${media.url}`,`m ${media.type}`,`x ${media.x}`]]:[])
       ]
     };
-    say('Publishing scan…');
     const signedScan=await sign(scan);
-    await Promise.any(state.pool.publish(state.relays,signedScan));
 
-    say('Published. '+(state.mode==='new'?'New place is on the map.':'Added to '+title),'ok');
-    toast(state.mode==='new'?'Published — new place on the map':'Published — added to '+title,'good');
+    // saved here first; the relays get it on the delay
+    const entry={
+      id:signedScan.id, title, addr, image:media?media.url:null,
+      lat:state.pos.lat, lon:state.pos.lon, gh,
+      cat:state.mode==='new'?$('#kind').value:(state.pois.get(addr)||{}).cat||'poi',
+      note:state.mode==='new'?$('#note').value.trim():'',
+      d:addr.split(':')[2],
+      dueAt:now, events:(state.mode==='new'?[signedPoi,signedScan]:[signedScan])
+    };
+    queueAdd(entry);
+    const ls=localGet(); ls.push({...entry,events:undefined,published:false,at:Math.floor(Date.now()/1000)});
+    LS.set('localScans',ls);
+    mergeLocal(); renderNearby(); drawPois();
+
+    const mins=Math.round(delay/60);
+    const whenTxt = delay===0 ? 'Publishing now.'
+      : mins<60 ? 'Reaches the relays in about '+mins+' minutes.'
+      : 'Reaches the relays in about '+Math.round(mins/60)+' hours.';
+    say('Saved. '+whenTxt,'ok');
+    toast(delay===0?'Publishing now':'Scanned — publishing later','good');
     buzz([18,40,28]);
+    if(delay===0) queueFlush();
     state.file=null; state.chosen=null;
     $('#file').value=''; $('#shot').style.display='none'; $('#shotbox').style.display='block';
     $('#title').value=''; $('#note').value='';
@@ -1238,14 +1369,32 @@ $('#publishBtn').onclick=async()=>{
 /* ---------- my scans ---------- */
 async function loadMine(){
   const box=$('#mineList');
-  if(!state.pubkey){ box.textContent=''; const e=el('div','empty'); e.textContent='Sign in to see your scans.'; box.append(e); return; }
-  box.textContent=''; const l=el('div','empty'); l.textContent='Loading…'; box.append(l);
+  const local=localGet().slice().sort((a,b)=>b.at-a.at);
+  // your own collection is local, so it is instant and works offline
+  const renderLocal=()=>{
+    box.textContent='';
+    if(!local.length){ const e=el('div','empty'); e.textContent='No scans yet. Go and find something.'; box.append(e); return; }
+    for(const s of local){
+      const c=el('div','mine');
+      if(s.image){ const i=el('img'); i.src=s.image; i.loading='lazy'; i.alt=''; i.onerror=()=>i.remove(); c.append(i); }
+      const bd=el('div','body');
+      const t=el('div'); t.style.fontWeight='700'; t.textContent=s.title;
+      if(!s.published){ const bg=el('span','badge'); bg.textContent='waiting'; t.append(bg); }
+      bd.append(t);
+      const m=el('div','small muted'); m.style.marginTop='3px';
+      m.textContent=new Date(s.at*1000).toLocaleString(); bd.append(m);
+      c.append(bd); box.append(c);
+    }
+  };
+  renderLocal();
+  if(!state.pubkey) return;
   try{
     const evs=await state.pool.querySync(state.relays,
       {kinds:[1],authors:[state.pubkey],'#t':[APP_TAG],limit:60},{maxWait:4000});
-    box.textContent='';
-    if(!evs.length){ const e=el('div','empty'); e.textContent='No scans published yet.'; box.append(e); return; }
-    evs.sort((a,b)=>b.created_at-a.created_at).forEach(ev=>{
+    const known=new Set(local.map(s=>s.id));
+    const extra=evs.filter(ev=>!known.has(ev.id));
+    if(!extra.length) return;          // local view already covers it
+    extra.sort((a,b)=>b.created_at-a.created_at).forEach(ev=>{
       const c=el('div','mine');
       const u=(ev.content.match(/https?:\/\/\S+/)||[])[0];
       if(u){ const i=el('img'); i.src=u; i.loading='lazy'; i.decoding='async'; i.alt='';
@@ -1256,9 +1405,7 @@ async function loadMine(){
       m.textContent=new Date(ev.created_at*1000).toLocaleString(); bd.append(m);
       c.append(bd); box.append(c);
     });
-  }catch(e){
-    box.textContent=''; const x=el('div','empty'); x.textContent='Could not reach relays.'; box.append(x);
-  }
+  }catch(e){ /* local view already shown */ }
 }
 
 /* ---------- go ---------- */
@@ -1270,6 +1417,12 @@ if(!LS.get('seenIntro',false)){
 }
 $('#blossomIn').value=state.blossom;
 $('#precIn').value=String(state.precision); precNote();
+$('#delayIn').value=String(state.delay); delayNote();
+mergeLocal(); renderQueue(); renderNearby();
+queueFlush();
+setInterval(()=>{ queueFlush(); renderQueue(); }, 60000);
+addEventListener('online', queueFlush);
+document.addEventListener('visibilitychange',()=>{ if(!document.hidden) queueFlush(); });
 if(state.pos){   // carry the last position over so the app opens usable
   setPos(state.pos.lat, state.pos.lon, {manual:state.pos.manual, accuracy:0});
   locSay(state.pos.manual?'Using the location you set by hand.':'Using your last known location. Tap Find me to update.');
