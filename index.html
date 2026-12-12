@@ -6,6 +6,11 @@
 <title>Scanstr</title>
 <meta name="theme-color" content="#0b0d10">
 <link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Scanstr">
+<meta name="description" content="Scan street art and points of interest. Published to nostr.">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
 <style>
 :root{
@@ -169,16 +174,26 @@ details summary{cursor:pointer;font-size:14px;padding:4px 0}
   <h2>Identity</h2>
   <div class="card" id="idCard">
     <div id="signedOut">
-      <button class="btn" id="nip07Btn" style="margin-bottom:8px">Sign in with extension (NIP-07)</button>
+      <button class="btn" id="amberBtn" style="margin-bottom:8px">Sign in with Amber (NIP-55)</button>
+      <button class="btn alt" id="nip07Btn" style="margin-bottom:8px">Sign in with extension (NIP-07)</button>
+      <button class="btn alt" id="genBtn" style="margin-bottom:8px">Create a new key</button>
       <details>
-        <summary class="muted">Sign in with a key instead</summary>
+        <summary class="muted">Paste an existing key</summary>
         <div class="field" style="margin-top:10px">
           <input id="nsecIn" type="password" placeholder="nsec1… or hex" autocomplete="off">
         </div>
         <button class="btn alt" id="nsecBtn">Use this key</button>
-        <p class="small danger" style="margin:9px 0 0">Stored in this browser only. Use a throwaway key — not your main one.</p>
+        <p class="small danger" style="margin:9px 0 0">Kept in this browser only. Amber is safer — your key never leaves the signer.</p>
       </details>
-      <p class="small muted" style="margin:10px 0 0">Amber (NIP-55) signing is next on the list.</p>
+    </div>
+    <div id="backupBox" style="display:none;margin-top:12px;border-top:1px solid var(--line);padding-top:12px">
+      <div class="small danger" style="font-weight:650;margin-bottom:6px">Back this up now — it is shown once</div>
+      <div class="small" id="backupNsec" style="word-break:break-all;background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:10px;margin-bottom:8px"></div>
+      <div class="row">
+        <button class="btn alt" id="copyNsec" style="flex:1">Copy</button>
+        <button class="btn alt" id="hideNsec" style="flex:1">I've saved it</button>
+      </div>
+      <p class="small muted" style="margin:8px 0 0">Lose this and the scans published under it are gone for good. Clearing site data clears the key.</p>
     </div>
     <div id="signedIn" style="display:none">
       <div class="small muted">signed in as</div>
@@ -205,10 +220,34 @@ details summary{cursor:pointer;font-size:14px;padding:4px 0}
     <p class="small muted" style="margin:0">Photos are uploaded here and the URL goes in the note. Nothing is stored by this app.</p>
   </div>
 
+  <h2>App</h2>
+  <div class="card">
+    <button class="btn alt" id="installBtn" disabled>Install to home screen</button>
+    <p class="small muted" id="installHint" style="margin:9px 0 0">If no prompt appears, use your browser menu &rarr; Add to Home screen.</p>
+  </div>
+
   <h2>My scans</h2>
   <div id="mineList"><div class="empty">Nothing yet.</div></div>
 </section>
 
+<style>
+#amberOv{position:fixed;inset:0;background:rgba(5,7,10,.82);display:none;place-items:center;padding:20px;z-index:1000}
+#amberOv .box{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:18px;max-width:420px;width:100%}
+#amberOv h3{margin:0 0 8px;font-size:16px}
+#amberPaste{display:none;margin-top:10px}
+</style>
+<div id="amberOv" role="dialog" aria-modal="true" aria-labelledby="amberTitle">
+  <div class="box">
+    <h3 id="amberTitle">Waiting for Amber</h3>
+    <p class="small muted" id="amberMsg" style="margin:0 0 12px"></p>
+    <button class="btn" id="amberDone">Paste result</button>
+    <div id="amberPaste">
+      <div class="field" style="margin-top:10px"><input id="amberIn" placeholder="paste Amber's result"></div>
+      <button class="btn alt" id="amberOk">Use it</button>
+    </div>
+    <button class="btn alt" id="amberCancel" style="margin-top:8px">Cancel</button>
+  </div>
+</div>
 </main>
 
 <style>
@@ -337,6 +376,79 @@ function setIdentity(){
   if(pk) $('#npubOut').textContent = nip19.npubEncode(pk);
   checkReady();
 }
+/* ---------- NIP-55 / Amber ----------
+   Web flow: open a nostrsigner: URI, Amber copies its answer to the clipboard,
+   user comes back and taps Paste result. Keeps the page alive, so a publish that
+   needs three signatures doesn't reload the app three times. -------------------*/
+const AMBER_PERMS = encodeURIComponent(JSON.stringify([
+  {type:'sign_event',kind:0},{type:'sign_event',kind:1},
+  {type:'sign_event',kind:POI_KIND},{type:'sign_event',kind:24242}
+]));
+function amberUrl(type,payload,extra=''){
+  const body = payload ? encodeURIComponent(JSON.stringify(payload)) : '';
+  const ret  = type==='get_public_key' ? 'signature' : 'event';
+  return `nostrsigner:${body}?compressionType=none&returnType=${ret}&type=${type}&appName=Scanstr${extra}`;
+}
+function amberAsk(type,payload,extra){
+  return new Promise((resolve,reject)=>{
+    const ov=$('#amberOv');
+    $('#amberMsg').textContent = type==='get_public_key'
+      ? 'Approve in Amber, switch back here, then tap Paste result.'
+      : 'Approve the signature in Amber, switch back here, then tap Paste result.';
+    $('#amberPaste').style.display='none'; $('#amberIn').value='';
+    ov.style.display='grid';
+    const close=()=>{ ov.style.display='none'; $('#amberDone').onclick=$('#amberOk').onclick=$('#amberCancel').onclick=null; };
+    $('#amberDone').onclick=async()=>{
+      try{
+        const t=(await navigator.clipboard.readText()).trim();
+        if(!t) throw new Error('clipboard was empty');
+        close(); resolve(t);
+      }catch(e){
+        $('#amberMsg').textContent='Could not read the clipboard ('+e.message+'). Paste it here instead.';
+        $('#amberPaste').style.display='block';
+      }
+    };
+    $('#amberOk').onclick=()=>{ const v=$('#amberIn').value.trim(); if(v){ close(); resolve(v); } };
+    $('#amberCancel').onclick=()=>{ close(); reject(new Error('cancelled in Amber')); };
+    location.href=amberUrl(type,payload,extra);
+  });
+}
+// Amber has shipped several result shapes; accept all of them
+function amberParse(txt){
+  let v=txt;
+  try{ v=JSON.parse(txt); }catch(e){ return txt; }
+  if(typeof v==='string') return v;
+  let ev = v.event ?? v.signature ?? v.result ?? v;
+  if(typeof ev==='string'){ try{ ev=JSON.parse(ev); }catch(e){ return ev; } }
+  return ev;
+}
+$('#amberBtn').onclick=async()=>{
+  try{
+    const r=amberParse(await amberAsk('get_public_key',null,'&permissions='+AMBER_PERMS));
+    const s=typeof r==='string'?r.trim():(r.npub||r.pubkey||'');
+    const pk = s.startsWith('npub') ? nip19.decode(s).data : s;
+    if(!/^[0-9a-f]{64}$/.test(pk)) throw new Error('that was not a public key');
+    state.pubkey=pk; state.signer='amber'; state.sk=null;
+    LS.set('pubkey',pk); LS.set('signer','amber'); LS.del('sk');
+    setIdentity();
+  }catch(e){ if(e.message!=='cancelled in Amber') alert('Amber sign-in failed: '+e.message); }
+};
+
+/* ---------- generate a key ---------- */
+$('#genBtn').onclick=()=>{
+  const sk=generateSecretKey();
+  state.sk=sk; state.signer='local'; state.pubkey=getPublicKey(sk);
+  LS.set('pubkey',state.pubkey); LS.set('signer','local'); LS.set('sk',Array.from(sk));
+  $('#backupNsec').textContent=nip19.nsecEncode(sk);
+  $('#backupBox').style.display='block';
+  setIdentity();
+};
+$('#copyNsec').onclick=async()=>{
+  try{ await navigator.clipboard.writeText($('#backupNsec').textContent); $('#copyNsec').textContent='Copied'; }
+  catch(e){ $('#copyNsec').textContent='Copy failed — select it'; }
+};
+$('#hideNsec').onclick=()=>{ $('#backupBox').style.display='none'; $('#backupNsec').textContent=''; $('#copyNsec').textContent='Copy'; };
+
 $('#nip07Btn').onclick=async()=>{
   if(!window.nostr){ alert('No NIP-07 signer found in this browser.'); return; }
   try{
@@ -363,9 +475,16 @@ $('#signOutBtn').onclick=()=>{
   const s=LS.get('signer',null);
   if(s==='local'){ const a=LS.get('sk',null); if(a){ state.sk=Uint8Array.from(a); state.signer='local'; } }
   else if(s==='nip07'){ state.signer='nip07'; }
+  else if(s==='amber'){ state.signer='amber'; }
 })();
 
 async function sign(evt){
+  if(state.signer==='amber'){
+    const full={...evt, pubkey:state.pubkey};
+    const r=amberParse(await amberAsk('sign_event',full));
+    if(!r||!r.sig) throw new Error('Amber returned no signature');
+    return r;
+  }
   if(state.signer==='nip07'){
     if(!window.nostr) throw new Error('signer gone');
     return await window.nostr.signEvent(evt);
@@ -652,6 +771,25 @@ async function loadMine(){
 /* ---------- go ---------- */
 initMap(); renderRelays(); setIdentity();
 $('#blossomIn').value=state.blossom;
+/* ---------- install prompt ----------
+   preventDefault only so the button can fire it later; the deferred prompt is
+   always either used or released, never left hanging. ------------------------*/
+let deferredPrompt=null;
+window.addEventListener('beforeinstallprompt',e=>{
+  e.preventDefault(); deferredPrompt=e;
+  $('#installBtn').disabled=false;
+  $('#installHint').textContent='Ready to install.';
+});
+$('#installBtn').onclick=async()=>{
+  if(!deferredPrompt) return;
+  const p=deferredPrompt; deferredPrompt=null; $('#installBtn').disabled=true;
+  try{ await p.prompt(); const {outcome}=await p.userChoice;
+       $('#installHint').textContent = outcome==='accepted' ? 'Installed.' : 'Not installed — the prompt can be reopened by reloading.'; }
+  catch(e){ $('#installHint').textContent='Install prompt failed: '+e.message; }
+};
+window.addEventListener('appinstalled',()=>{ $('#installHint').textContent='Installed.'; $('#installBtn').disabled=true; });
+if(matchMedia('(display-mode: standalone)').matches){ $('#installHint').textContent='Running as an installed app.'; }
+
 if('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(()=>{});
 </script>
 </body>

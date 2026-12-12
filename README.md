@@ -53,21 +53,29 @@ by sha256 so it can be mirrored to other Blossom servers later.
 
 ## Signing
 
-- NIP-07 browser extension if present
-- nsec pasted and kept in `localStorage` (throwaway keys only — warned in the UI)
-- **Amber / NIP-55 is not wired up yet** — the Hubcast intent code should port straight over.
+Four ways in, on the Me tab:
+
+- **Amber (NIP-55)** — recommended on phone. Opens a `nostrsigner:` URI; Amber copies its
+  answer to the clipboard and the app reads it back when you tap *Paste result*. Clipboard
+  return rather than `callbackUrl` on purpose: a publish needs up to three signatures
+  (Blossom auth, POI, scan) and a callback would reload the app between each one.
+  Permissions for kinds 0/1/24242/30397 are requested up front so Amber can remember them.
+  Falls back to a manual paste box if clipboard read is refused.
+- **NIP-07** browser extension, if one is present.
+- **Create a new key** — generated in-browser, nsec shown once with a copy button, then
+  kept in `localStorage`.
+- **Paste an existing key** — same storage. Throwaway keys only.
 
 ## Roadmap
 
-1. Amber NIP-55 signing (phone-first, so this is the real priority)
-2. Geohash neighbour cells — right now a search covers one ~5 km cell, so finds just over
+1. Geohash neighbour cells — right now a search covers one ~5 km cell, so finds just over
    a cell boundary are invisible
-3. POI detail view: all scans of one place, side by side, newest first
-4. "Fresh find" / streak mechanics — what makes it a game rather than a map
-5. Comments on a POI (kind 1111) and zaps to the finder
-6. Offline queue: scan with no signal, publish when back
-7. Image resize before upload (phone photos are 4 MB+)
-8. Report/hide flow — moderation is a mute list, not a database
+2. POI detail view: all scans of one place, side by side, newest first
+3. "Fresh find" / streak mechanics — what makes it a game rather than a map
+4. Comments on a POI (kind 1111) and zaps to the finder
+5. Offline queue: scan with no signal, publish when back
+6. Image resize before upload (phone photos are 4 MB+)
+7. Report/hide flow — moderation is a mute list, not a database
 
 ## Known limits in v0.1
 
