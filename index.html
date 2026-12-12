@@ -1,0 +1,658 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Scanstr</title>
+<meta name="theme-color" content="#0b0d10">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<style>
+:root{
+  --bg:#0b0d10; --panel:#14171c; --panel2:#1b1f26; --line:#262c35;
+  --fg:#e9edf2; --dim:#8d97a5; --accent:#39d98a; --accent2:#2b7fff; --warn:#ffb020;
+  --r:14px;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{
+  background:var(--bg); color:var(--fg);
+  font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  display:flex; flex-direction:column;
+  padding-bottom:env(safe-area-inset-bottom);
+  -webkit-text-size-adjust:100%;
+}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+input,textarea,select{font:inherit;color:var(--fg);background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:11px 12px;width:100%}
+input:focus,textarea:focus{outline:2px solid var(--accent2);outline-offset:0}
+.btn{background:var(--accent);color:#06130c;font-weight:650;border-radius:12px;padding:13px 16px;width:100%;text-align:center}
+.btn.alt{background:var(--panel2);color:var(--fg);border:1px solid var(--line);font-weight:550}
+.btn:disabled{opacity:.45}
+.muted{color:var(--dim)}
+.small{font-size:13px}
+a{color:var(--accent2)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+header{padding:14px 16px calc(14px + env(safe-area-inset-top)) 16px;padding-top:calc(14px + env(safe-area-inset-top));
+  display:flex;align-items:center;gap:10px;border-bottom:1px solid var(--line);background:var(--panel)}
+header h1{font-size:17px;margin:0;letter-spacing:.3px;font-weight:700}
+header .dot{width:9px;height:9px;border-radius:50%;background:var(--dim);flex:0 0 auto}
+header .dot.on{background:var(--accent)}
+header .who{margin-left:auto;font-size:12px;color:var(--dim);max-width:42%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+</style>
+<header>
+  <span class="dot" id="relayDot" title="relay status"></span>
+  <h1>SCANSTR</h1>
+  <span class="who" id="whoami">not signed in</span>
+</header>
+
+<style>
+main{flex:1;overflow-y:auto;overscroll-behavior:contain}
+.view{display:none;padding:14px 14px 90px 14px}
+.view.on{display:block}
+h2{font-size:15px;margin:0 0 10px;font-weight:650;letter-spacing:.2px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:13px;margin-bottom:12px}
+.row{display:flex;gap:10px;align-items:center}
+.field{margin-bottom:10px}
+.field label{display:block;font-size:12px;color:var(--dim);margin-bottom:5px}
+</style>
+<main>
+
+<!-- ============ NEARBY ============ -->
+<style>
+#map{height:38vh;min-height:230px;border-radius:var(--r);border:1px solid var(--line);background:var(--panel2);margin-bottom:12px}
+.poi{display:flex;gap:11px;align-items:flex-start;background:var(--panel);border:1px solid var(--line);
+  border-radius:var(--r);padding:11px;margin-bottom:10px;width:100%;text-align:left}
+.poi img{width:62px;height:62px;border-radius:10px;object-fit:cover;background:var(--panel2);flex:0 0 auto}
+.poi .ph{width:62px;height:62px;border-radius:10px;background:var(--panel2);flex:0 0 auto;
+  display:grid;place-items:center;font-size:22px;color:var(--dim)}
+.poi b{display:block;font-size:15px;font-weight:600}
+.poi .meta{font-size:12px;color:var(--dim);margin-top:3px}
+.chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
+.chip{font-size:11px;background:var(--panel2);border:1px solid var(--line);border-radius:999px;padding:3px 8px;color:var(--dim)}
+.chip.n{color:var(--accent);border-color:#204a35}
+.empty{color:var(--dim);text-align:center;padding:26px 10px;font-size:14px}
+</style>
+<section class="view on" id="v-nearby">
+  <div id="map"></div>
+  <div class="row" style="margin-bottom:12px">
+    <button class="btn alt" id="locBtn" style="flex:1">Find me</button>
+    <button class="btn alt" id="refreshBtn" style="flex:1">Refresh</button>
+  </div>
+  <h2>Nearby finds <span class="muted small" id="nearCount"></span></h2>
+  <div id="poiList"><div class="empty">Tap <b>Find me</b> to load what's been scanned around you.</div></div>
+</section>
+
+<!-- ============ SCAN ============ -->
+<style>
+#shot{width:100%;max-height:44vh;object-fit:cover;border-radius:var(--r);border:1px solid var(--line);display:none;margin-bottom:12px}
+.shotbox{border:1.5px dashed var(--line);border-radius:var(--r);padding:30px 14px;text-align:center;color:var(--dim);margin-bottom:12px}
+.shotbox .big{font-size:34px;display:block;margin-bottom:6px}
+.seg{display:flex;gap:6px;background:var(--panel2);border:1px solid var(--line);border-radius:12px;padding:4px;margin-bottom:12px}
+.seg button{flex:1;padding:9px 6px;border-radius:9px;font-size:13px;color:var(--dim)}
+.seg button.on{background:var(--panel);color:var(--fg);font-weight:600}
+#matchList .poi{padding:9px}
+.sel{outline:2px solid var(--accent)}
+.status{font-size:13px;margin-top:10px;min-height:20px}
+.status.err{color:var(--warn)}
+.status.ok{color:var(--accent)}
+</style>
+<section class="view" id="v-scan">
+  <h2>New scan</h2>
+
+  <label class="shotbox" id="shotbox" for="file">
+    <span class="big">&#128247;</span>
+    Take a photo of the art or place
+    <div class="small" style="margin-top:4px">camera or gallery</div>
+  </label>
+  <input type="file" id="file" accept="image/*" capture="environment" hidden>
+  <img id="shot" alt="your photo">
+
+  <div class="seg" id="modeSeg">
+    <button class="on" data-mode="new">Register new</button>
+    <button data-mode="existing">Add to existing</button>
+  </div>
+
+  <div id="newFields">
+    <div class="card">
+      <div class="field">
+        <label for="title">Name</label>
+        <input id="title" placeholder="e.g. Gasworks mural, Blueschool St">
+      </div>
+      <div class="field">
+        <label for="kind">Category</label>
+        <select id="kind">
+          <option value="street-art">Street art / mural</option>
+          <option value="graffiti">Graffiti</option>
+          <option value="sculpture">Sculpture / statue</option>
+          <option value="plaque">Plaque / history</option>
+          <option value="viewpoint">Viewpoint</option>
+          <option value="oddity">Oddity</option>
+          <option value="poi">Other POI</option>
+        </select>
+      </div>
+      <div class="field">
+        <label for="note">Note <span class="muted">(optional)</span></label>
+        <textarea id="note" rows="2" placeholder="Artist, story, what to look for…"></textarea>
+      </div>
+    </div>
+  </div>
+
+  <div id="existFields" style="display:none">
+    <div id="matchList"><div class="empty">Find your location first, then pick the place you're standing at.</div></div>
+  </div>
+
+  <div class="card">
+    <div class="row" style="justify-content:space-between">
+      <span class="small muted">Location</span>
+      <span class="small" id="geoLabel">unknown</span>
+    </div>
+  </div>
+
+  <button class="btn" id="publishBtn" disabled>Publish scan</button>
+  <div class="status" id="scanStatus"></div>
+</section>
+
+<!-- ============ ME ============ -->
+<style>
+#relayList div{display:flex;gap:8px;align-items:center;font-size:13px;padding:5px 0;border-bottom:1px solid var(--line)}
+#relayList div:last-child{border:0}
+#relayList .st{margin-left:auto;font-size:11px;color:var(--dim)}
+.danger{color:var(--warn)}
+details summary{cursor:pointer;font-size:14px;padding:4px 0}
+</style>
+<section class="view" id="v-me">
+  <h2>Identity</h2>
+  <div class="card" id="idCard">
+    <div id="signedOut">
+      <button class="btn" id="nip07Btn" style="margin-bottom:8px">Sign in with extension (NIP-07)</button>
+      <details>
+        <summary class="muted">Sign in with a key instead</summary>
+        <div class="field" style="margin-top:10px">
+          <input id="nsecIn" type="password" placeholder="nsec1… or hex" autocomplete="off">
+        </div>
+        <button class="btn alt" id="nsecBtn">Use this key</button>
+        <p class="small danger" style="margin:9px 0 0">Stored in this browser only. Use a throwaway key — not your main one.</p>
+      </details>
+      <p class="small muted" style="margin:10px 0 0">Amber (NIP-55) signing is next on the list.</p>
+    </div>
+    <div id="signedIn" style="display:none">
+      <div class="small muted">signed in as</div>
+      <div class="small" id="npubOut" style="word-break:break-all;margin:4px 0 10px"></div>
+      <button class="btn alt" id="signOutBtn">Sign out</button>
+    </div>
+  </div>
+
+  <h2>Relays</h2>
+  <div class="card">
+    <div id="relayList"></div>
+    <div class="row" style="margin-top:10px">
+      <input id="relayIn" placeholder="wss://…">
+      <button class="btn alt" id="relayAdd" style="width:auto;padding:11px 14px">Add</button>
+    </div>
+  </div>
+
+  <h2>Media host</h2>
+  <div class="card">
+    <div class="field">
+      <label for="blossomIn">Blossom server</label>
+      <input id="blossomIn" value="https://blossom.band">
+    </div>
+    <p class="small muted" style="margin:0">Photos are uploaded here and the URL goes in the note. Nothing is stored by this app.</p>
+  </div>
+
+  <h2>My scans</h2>
+  <div id="mineList"><div class="empty">Nothing yet.</div></div>
+</section>
+
+</main>
+
+<style>
+nav{position:fixed;left:0;right:0;bottom:0;display:flex;background:var(--panel);
+  border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom);z-index:900}
+nav button{flex:1;padding:11px 4px 12px;font-size:11px;color:var(--dim);display:grid;gap:3px;justify-items:center}
+nav button .ic{font-size:20px;line-height:1}
+nav button.on{color:var(--accent)}
+</style>
+<nav>
+  <button class="on" data-view="nearby"><span class="ic">&#128506;</span>Nearby</button>
+  <button data-view="scan"><span class="ic">&#128248;</span>Scan</button>
+  <button data-view="me"><span class="ic">&#128100;</span>Me</button>
+</nav>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script type="module">
+import {
+  SimplePool, finalizeEvent, getPublicKey, nip19, generateSecretKey
+} from 'https://cdn.jsdelivr.net/npm/nostr-tools@2.10.4/+esm';
+
+/* ---------- constants: the data model ----------
+   POI        kind 30397 (addressable)  d = geohash9-slug
+              tags: title, location, g (geohash, one per prefix length), t (category), image
+   Scan       kind 1 (plain note, visible in any nostr client)
+              tags: a -> 30397:<pk>:<d>, g (prefixes), t scanstr, imeta
+--------------------------------------------------*/
+const POI_KIND = 30397;
+const APP_TAG  = 'scanstr';
+const DEFAULT_RELAYS = ['wss://relay.damus.io','wss://nos.lol','wss://relay.nostr.band','wss://relay.primal.net'];
+
+const $ = s => document.querySelector(s);
+const el = (t,c)=>{const n=document.createElement(t); if(c)n.className=c; return n;};
+
+/* ---------- tiny store ---------- */
+const LS = {
+  get(k,d){ try{ const v=localStorage.getItem('scanstr.'+k); return v==null?d:JSON.parse(v);}catch(e){return d;} },
+  set(k,v){ try{ localStorage.setItem('scanstr.'+k, JSON.stringify(v)); }catch(e){} },
+  del(k){ try{ localStorage.removeItem('scanstr.'+k); }catch(e){} }
+};
+
+const state = {
+  pool: new SimplePool(),
+  relays: LS.get('relays', DEFAULT_RELAYS),
+  blossom: LS.get('blossom','https://blossom.band'),
+  signer: null,          // 'nip07' | 'local'
+  sk: null,              // Uint8Array when local
+  pubkey: LS.get('pubkey', null),
+  pos: null,             // {lat,lon,gh}
+  pois: new Map(),       // addr -> {ev, parsed, scans}
+  file: null,
+  mode: 'new',
+  chosen: null           // addr when mode=existing
+};
+
+/* ---------- geohash ---------- */
+const B32='0123456789bcdefghjkmnpqrstuvwxyz';
+function geohash(lat,lon,len=9){
+  let la=[-90,90], lo=[-180,180], hash='', bit=0, ch=0, even=true;
+  while(hash.length<len){
+    if(even){ const mid=(lo[0]+lo[1])/2; if(lon>mid){ch=(ch<<1)+1;lo[0]=mid;} else {ch=ch<<1;lo[1]=mid;} }
+    else    { const mid=(la[0]+la[1])/2; if(lat>mid){ch=(ch<<1)+1;la[0]=mid;} else {ch=ch<<1;la[1]=mid;} }
+    even=!even;
+    if(++bit===5){ hash+=B32[ch]; bit=0; ch=0; }
+  }
+  return hash;
+}
+function ghDecode(gh){
+  let la=[-90,90], lo=[-180,180], even=true;
+  for(const c of gh){
+    const idx=B32.indexOf(c);
+    for(let b=4;b>=0;b--){
+      const bit=(idx>>b)&1;
+      if(even){ const mid=(lo[0]+lo[1])/2; bit?lo[0]=mid:lo[1]=mid; }
+      else    { const mid=(la[0]+la[1])/2; bit?la[0]=mid:la[1]=mid; }
+      even=!even;
+    }
+  }
+  return [(la[0]+la[1])/2,(lo[0]+lo[1])/2];
+}
+// one g tag per prefix length so relays can answer prefix searches
+const ghTags = gh => Array.from({length:gh.length},(_,i)=>['g',gh.slice(0,i+1)]);
+function metres(a,b){
+  const R=6371000, dLa=(b[0]-a[0])*Math.PI/180, dLo=(b[1]-a[1])*Math.PI/180;
+  const la1=a[0]*Math.PI/180, la2=b[0]*Math.PI/180;
+  const h=Math.sin(dLa/2)**2+Math.cos(la1)*Math.cos(la2)*Math.sin(dLo/2)**2;
+  return Math.round(2*R*Math.asin(Math.sqrt(h)));
+}
+const dist = m => m<1000 ? m+' m' : (m/1000).toFixed(m<10000?1:0)+' km';
+
+/* ---------- nav ---------- */
+const views={nearby:$('#v-nearby'),scan:$('#v-scan'),me:$('#v-me')};
+document.querySelectorAll('nav button').forEach(b=>{
+  b.onclick=()=>{
+    document.querySelectorAll('nav button').forEach(x=>x.classList.toggle('on',x===b));
+    Object.entries(views).forEach(([k,v])=>v.classList.toggle('on',k===b.dataset.view));
+    if(b.dataset.view==='nearby' && map) setTimeout(()=>map.invalidateSize(),60);
+    if(b.dataset.view==='me') loadMine();
+  };
+});
+
+/* ---------- map ---------- */
+let map=null, meMarker=null, layer=null;
+function initMap(){
+  map=L.map('map',{zoomControl:false,attributionControl:true}).setView([52.056,-2.715],13);
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'&copy; OpenStreetMap'}).addTo(map);
+  layer=L.layerGroup().addTo(map);
+}
+function drawPois(){
+  if(!layer) return;
+  layer.clearLayers();
+  for(const [addr,p] of state.pois){
+    const m=L.circleMarker([p.lat,p.lon],{radius:8,color:'#39d98a',weight:2,fillColor:'#39d98a',fillOpacity:.45});
+    m.bindPopup(`<b>${esc(p.title)}</b><br>${p.scans||1} scan${(p.scans||1)===1?'':'s'}`);
+    m.addTo(layer);
+  }
+}
+const esc = s => String(s??'').replace(/[<>&"]/g,c=>({'<':'&lt;','>':'&gt;','&':'&amp;','"':'&quot;'}[c]));
+
+/* ---------- identity ---------- */
+function setIdentity(){
+  const pk=state.pubkey;
+  $('#whoami').textContent = pk ? nip19.npubEncode(pk).slice(0,14)+'…' : 'not signed in';
+  $('#signedOut').style.display = pk?'none':'block';
+  $('#signedIn').style.display  = pk?'block':'none';
+  if(pk) $('#npubOut').textContent = nip19.npubEncode(pk);
+  checkReady();
+}
+$('#nip07Btn').onclick=async()=>{
+  if(!window.nostr){ alert('No NIP-07 signer found in this browser.'); return; }
+  try{
+    state.pubkey=await window.nostr.getPublicKey();
+    state.signer='nip07'; LS.set('pubkey',state.pubkey); LS.set('signer','nip07'); setIdentity();
+  }catch(e){ alert('Sign-in refused.'); }
+};
+$('#nsecBtn').onclick=()=>{
+  const v=$('#nsecIn').value.trim(); if(!v) return;
+  try{
+    let sk;
+    if(v.startsWith('nsec')){ const d=nip19.decode(v); sk=d.data; }
+    else sk=Uint8Array.from(v.match(/.{2}/g).map(h=>parseInt(h,16)));
+    state.sk=sk; state.signer='local'; state.pubkey=getPublicKey(sk);
+    LS.set('pubkey',state.pubkey); LS.set('signer','local'); LS.set('sk',Array.from(sk));
+    $('#nsecIn').value=''; setIdentity();
+  }catch(e){ alert('That key did not parse.'); }
+};
+$('#signOutBtn').onclick=()=>{
+  state.sk=null;state.pubkey=null;state.signer=null;
+  LS.del('pubkey');LS.del('signer');LS.del('sk'); setIdentity();
+};
+(function restore(){
+  const s=LS.get('signer',null);
+  if(s==='local'){ const a=LS.get('sk',null); if(a){ state.sk=Uint8Array.from(a); state.signer='local'; } }
+  else if(s==='nip07'){ state.signer='nip07'; }
+})();
+
+async function sign(evt){
+  if(state.signer==='nip07'){
+    if(!window.nostr) throw new Error('signer gone');
+    return await window.nostr.signEvent(evt);
+  }
+  if(state.sk) return finalizeEvent(evt, state.sk);
+  throw new Error('not signed in');
+}
+
+/* ---------- relays ---------- */
+function renderRelays(){
+  const box=$('#relayList'); box.textContent='';
+  state.relays.forEach(url=>{
+    const d=el('div'); d.append(document.createTextNode(url));
+    const st=el('span','st'); st.textContent='–'; st.dataset.url=url; d.append(st);
+    const x=el('button'); x.textContent='✕'; x.className='muted';
+    x.onclick=()=>{ state.relays=state.relays.filter(r=>r!==url); LS.set('relays',state.relays); renderRelays(); };
+    d.append(x); box.append(d);
+  });
+}
+$('#relayAdd').onclick=()=>{
+  const v=$('#relayIn').value.trim();
+  if(!/^wss?:\/\//.test(v)) return;
+  if(!state.relays.includes(v)){ state.relays.push(v); LS.set('relays',state.relays); renderRelays(); }
+  $('#relayIn').value='';
+};
+
+/* ---------- location ---------- */
+$('#locBtn').onclick=locate;
+function locate(){
+  if(!navigator.geolocation){ alert('No geolocation in this browser.'); return; }
+  $('#locBtn').textContent='Locating…';
+  navigator.geolocation.getCurrentPosition(p=>{
+    const {latitude:lat,longitude:lon}=p.coords;
+    state.pos={lat,lon,gh:geohash(lat,lon,9)};
+    $('#geoLabel').textContent=state.pos.gh.slice(0,7)+' · ±'+Math.round(p.coords.accuracy)+'m';
+    $('#locBtn').textContent='Find me';
+    if(!map) initMap();
+    map.setView([lat,lon],16);
+    if(meMarker) meMarker.setLatLng([lat,lon]);
+    else meMarker=L.circleMarker([lat,lon],{radius:7,color:'#2b7fff',fillColor:'#2b7fff',fillOpacity:.9}).addTo(map);
+    loadNearby();
+    checkReady();
+  },err=>{
+    $('#locBtn').textContent='Find me';
+    alert('Location failed: '+err.message);
+  },{enableHighAccuracy:true,timeout:15000,maximumAge:30000});
+}
+
+/* ---------- read: nearby POIs + their scan counts ---------- */
+$('#refreshBtn').onclick=()=>state.pos?loadNearby():locate();
+
+function parsePoi(ev){
+  const t=k=>(ev.tags.find(x=>x[0]===k)||[])[1];
+  const gh=ev.tags.filter(x=>x[0]==='g').map(x=>x[1]).sort((a,b)=>b.length-a.length)[0];
+  if(!gh) return null;
+  const [lat,lon]=ghDecode(gh);
+  const d=t('d'); if(!d) return null;
+  return {
+    addr:`${POI_KIND}:${ev.pubkey}:${d}`, d, ev, lat, lon, gh,
+    title:t('title')||'Untitled',
+    cat:(ev.tags.find(x=>x[0]==='t'&&x[1]!==APP_TAG)||[])[1]||'poi',
+    image:t('image')||null,
+    note:ev.content||''
+  };
+}
+
+async function loadNearby(){
+  if(!state.pos) return;
+  const area=state.pos.gh.slice(0,5);            // ~5 km cell
+  const neighbours=[area];                        // v0.1: single cell, no edge handling
+  $('#nearCount').textContent='loading…';
+  let evs=[];
+  try{
+    evs=await state.pool.querySync(state.relays,{kinds:[POI_KIND],'#g':neighbours,limit:200},{maxWait:4000});
+  }catch(e){ console.warn(e); }
+  $('#relayDot').classList.add('on');
+
+  state.pois.clear();
+  const newest=new Map();
+  for(const ev of evs){
+    const p=parsePoi(ev); if(!p) continue;
+    const prev=newest.get(p.addr);
+    if(!prev||ev.created_at>prev.ev.created_at) newest.set(p.addr,p);
+  }
+  for(const [addr,p] of newest) state.pois.set(addr,p);
+
+  // scan counts
+  if(state.pois.size){
+    try{
+      const scans=await state.pool.querySync(state.relays,
+        {kinds:[1],'#a':[...state.pois.keys()],limit:500},{maxWait:4000});
+      for(const s of scans){
+        for(const t of s.tags) if(t[0]==='a'&&state.pois.has(t[1])){
+          const p=state.pois.get(t[1]); p.scans=(p.scans||0)+1;
+          if(!p.image){ const u=(s.content.match(/https?:\/\/\S+\.(?:jpe?g|png|webp|gif)/i)||[])[0]; if(u)p.image=u; }
+        }
+      }
+    }catch(e){ console.warn(e); }
+  }
+  renderNearby(); drawPois(); renderMatches();
+}
+
+function poiCard(p,onClick){
+  const b=el('button','poi');
+  if(p.image){ const i=el('img'); i.src=p.image; i.loading='lazy'; i.alt=''; b.append(i); }
+  else { const d=el('div','ph'); d.textContent='◉'; b.append(d); }
+  const box=el('div'); box.style.minWidth='0';
+  const n=el('b'); n.textContent=p.title; box.append(n);
+  const m=el('div','meta');
+  m.textContent = (state.pos?dist(metres([state.pos.lat,state.pos.lon],[p.lat,p.lon]))+' away · ':'')
+                + (p.scans||1)+' scan'+((p.scans||1)===1?'':'s');
+  box.append(m);
+  const ch=el('div','chips');
+  const c1=el('span','chip'); c1.textContent=p.cat; ch.append(c1);
+  if((p.scans||1)===1){ const c2=el('span','chip n'); c2.textContent='fresh find'; ch.append(c2); }
+  box.append(ch);
+  b.append(box);
+  if(onClick) b.onclick=()=>onClick(p,b);
+  return b;
+}
+
+function sorted(){
+  const arr=[...state.pois.values()];
+  if(state.pos) arr.sort((a,b)=>metres([state.pos.lat,state.pos.lon],[a.lat,a.lon])-metres([state.pos.lat,state.pos.lon],[b.lat,b.lon]));
+  return arr;
+}
+function renderNearby(){
+  const box=$('#poiList'); box.textContent='';
+  const arr=sorted();
+  $('#nearCount').textContent = arr.length?`(${arr.length})`:'';
+  if(!arr.length){ const e=el('div','empty'); e.textContent='Nothing scanned around here yet. Be first.'; box.append(e); return; }
+  arr.forEach(p=>box.append(poiCard(p)));
+}
+function renderMatches(){
+  const box=$('#matchList'); box.textContent='';
+  const arr=sorted().filter(p=>!state.pos||metres([state.pos.lat,state.pos.lon],[p.lat,p.lon])<400);
+  if(!arr.length){ const e=el('div','empty'); e.textContent='No registered places within 400 m. Register it as new.'; box.append(e); return; }
+  arr.forEach(p=>box.append(poiCard(p,(pp,node)=>{
+    box.querySelectorAll('.poi').forEach(n=>n.classList.remove('sel'));
+    node.classList.add('sel'); state.chosen=pp.addr; checkReady();
+  })));
+}
+
+/* ---------- photo ---------- */
+$('#file').onchange=e=>{
+  const f=e.target.files[0]; if(!f) return;
+  state.file=f;
+  const img=$('#shot'); img.src=URL.createObjectURL(f); img.style.display='block';
+  $('#shotbox').style.display='none';
+  checkReady();
+};
+$('#modeSeg').onclick=e=>{
+  const b=e.target.closest('button'); if(!b) return;
+  state.mode=b.dataset.mode;
+  $('#modeSeg').querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b));
+  $('#newFields').style.display   = state.mode==='new'?'block':'none';
+  $('#existFields').style.display = state.mode==='existing'?'block':'none';
+  if(state.mode==='existing') renderMatches();
+  checkReady();
+};
+$('#blossomIn').onchange=e=>{ state.blossom=e.target.value.trim().replace(/\/$/,''); LS.set('blossom',state.blossom); };
+
+function checkReady(){
+  const ok = state.pubkey && state.pos &&
+    (state.mode==='new' ? true : !!state.chosen);
+  $('#publishBtn').disabled=!ok;
+  const s=$('#scanStatus');
+  if(!state.pubkey) { s.className='status muted'; s.textContent='Sign in on the Me tab first.'; }
+  else if(!state.pos){ s.className='status muted'; s.textContent='Set your location (Find me).'; }
+  else if(state.mode==='existing'&&!state.chosen){ s.className='status muted'; s.textContent='Pick the place you are at.'; }
+  else { s.className='status'; s.textContent=''; }
+}
+
+/* ---------- blossom upload (BUD-01/02) ---------- */
+async function sha256hex(buf){
+  const h=await crypto.subtle.digest('SHA-256',buf);
+  return [...new Uint8Array(h)].map(b=>b.toString(16).padStart(2,'0')).join('');
+}
+async function upload(file){
+  const buf=await file.arrayBuffer();
+  const x=await sha256hex(buf);
+  const auth=await sign({
+    kind:24242, created_at:Math.floor(Date.now()/1000),
+    content:'Upload from Scanstr',
+    tags:[['t','upload'],['x',x],['expiration',String(Math.floor(Date.now()/1000)+300)]]
+  });
+  const res=await fetch(state.blossom+'/upload',{
+    method:'PUT',
+    headers:{'Authorization':'Nostr '+btoa(JSON.stringify(auth)),'Content-Type':file.type||'application/octet-stream'},
+    body:buf
+  });
+  if(!res.ok) throw new Error('upload '+res.status);
+  const j=await res.json();
+  return {url:j.url||`${state.blossom}/${x}`, x, type:file.type||'image/jpeg', size:file.size};
+}
+
+/* ---------- publish ---------- */
+const slug = s => s.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,40) || 'poi';
+
+$('#publishBtn').onclick=async()=>{
+  const s=$('#scanStatus'); const btn=$('#publishBtn');
+  btn.disabled=true;
+  const say=(t,c='')=>{ s.className='status '+c; s.textContent=t; };
+  try{
+    let media=null;
+    if(state.file){ say('Uploading photo…'); try{ media=await upload(state.file); } catch(e){ say('Photo upload failed — publishing without it. ('+e.message+')','err'); } }
+
+    const gh=state.pos.gh;
+    const now=Math.floor(Date.now()/1000);
+    let addr=state.chosen, title='';
+
+    if(state.mode==='new'){
+      title=$('#title').value.trim();
+      if(!title){ say('Give it a name.','err'); btn.disabled=false; return; }
+      const d=gh.slice(0,9)+'-'+slug(title);
+      const poi={
+        kind:POI_KIND, created_at:now,
+        content:$('#note').value.trim(),
+        tags:[
+          ['d',d],['title',title],
+          ['t',$('#kind').value],['t',APP_TAG],
+          ...ghTags(gh),
+          ['location',gh.slice(0,7)],
+          ['published_at',String(now)],
+          ...(media?[['image',media.url]]:[])
+        ]
+      };
+      say('Publishing place…');
+      const signedPoi=await sign(poi);
+      await Promise.any(state.pool.publish(state.relays,signedPoi));
+      addr=`${POI_KIND}:${signedPoi.pubkey}:${d}`;
+    } else {
+      title=state.pois.get(addr)?.title||'this place';
+    }
+
+    const scan={
+      kind:1, created_at:now+1,
+      content:(state.mode==='new'
+        ? `Scanned a new find: ${title}`
+        : `Scanned ${title}`) + (media?`\n\n${media.url}`:'') + `\n\n#${APP_TAG}`,
+      tags:[
+        ['a',addr],['t',APP_TAG],...ghTags(gh),
+        ...(media?[['imeta',`url ${media.url}`,`m ${media.type}`,`x ${media.x}`]]:[])
+      ]
+    };
+    say('Publishing scan…');
+    const signedScan=await sign(scan);
+    await Promise.any(state.pool.publish(state.relays,signedScan));
+
+    say('Published. '+(state.mode==='new'?'New place is on the map.':'Added to '+title),'ok');
+    state.file=null; state.chosen=null;
+    $('#file').value=''; $('#shot').style.display='none'; $('#shotbox').style.display='block';
+    $('#title').value=''; $('#note').value='';
+    loadNearby();
+  }catch(e){
+    say('Failed: '+e.message,'err');
+  }
+  btn.disabled=false;
+};
+
+/* ---------- my scans ---------- */
+async function loadMine(){
+  const box=$('#mineList');
+  if(!state.pubkey){ box.textContent=''; const e=el('div','empty'); e.textContent='Sign in to see your scans.'; box.append(e); return; }
+  box.textContent=''; const l=el('div','empty'); l.textContent='Loading…'; box.append(l);
+  try{
+    const evs=await state.pool.querySync(state.relays,
+      {kinds:[1],authors:[state.pubkey],'#t':[APP_TAG],limit:60},{maxWait:4000});
+    box.textContent='';
+    if(!evs.length){ const e=el('div','empty'); e.textContent='No scans published yet.'; box.append(e); return; }
+    evs.sort((a,b)=>b.created_at-a.created_at).forEach(ev=>{
+      const c=el('div','card');
+      const u=(ev.content.match(/https?:\/\/\S+/)||[])[0];
+      if(u){ const i=el('img'); i.src=u; i.style.cssText='width:100%;border-radius:10px;margin-bottom:8px'; i.loading='lazy'; i.alt=''; c.append(i); }
+      const t=el('div'); t.textContent=ev.content.split('\n')[0]; c.append(t);
+      const m=el('div','small muted'); m.textContent=new Date(ev.created_at*1000).toLocaleString(); c.append(m);
+      box.append(c);
+    });
+  }catch(e){
+    box.textContent=''; const x=el('div','empty'); x.textContent='Could not reach relays.'; box.append(x);
+  }
+}
+
+/* ---------- go ---------- */
+initMap(); renderRelays(); setIdentity();
+$('#blossomIn').value=state.blossom;
+if('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(()=>{});
+</script>
+</body>
+</html>
