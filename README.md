@@ -102,12 +102,11 @@ Both pull their functions straight out of `index.html`, so they always exercise 
 ## Roadmap
 
 1. Vendor Leaflet and nostr-tools instead of loading from CDNs
-2. POI detail view: all scans of one place, side by side, newest first
-3. "Fresh find" / streak mechanics — what makes it a game rather than a map
-4. Comments on a POI (kind 1111) and zaps to the finder
-5. Offline queue: scan with no signal, publish when back
-6. Image resize before upload (phone photos are 4 MB+)
-7. Report/hide flow — moderation is a mute list, not a database
+2. "Fresh find" / streak mechanics — what makes it a game rather than a map
+3. Comments on a POI (kind 1111) and zaps to the finder
+4. Offline queue: scan with no signal, publish when back
+5. Image resize before upload (phone photos are 4 MB+)
+6. Report/hide flow — moderation is a mute list, not a database
 
 ## Privacy
 

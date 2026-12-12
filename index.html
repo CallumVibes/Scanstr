@@ -316,7 +316,7 @@ details summary{cursor:pointer;font-size:14px;padding:8px 0;color:var(--dim);fon
   <div class="card">
     <button class="btn alt" id="installBtn" disabled>Install to home screen</button>
     <p class="small muted" id="installHint" style="margin:10px 0 0">If no prompt appears, use your browser menu, Add to Home screen.</p>
-    <p class="small muted" style="margin:7px 0 0">Build <b>v0.5</b> · if this says anything older you are on a cached copy.</p>
+    <p class="small muted" style="margin:7px 0 0">Build <b>v0.6</b> · if this says anything older you are on a cached copy.</p>
   </div>
 
   <h2>My scans</h2>
@@ -344,6 +344,33 @@ details summary{cursor:pointer;font-size:14px;padding:8px 0;color:var(--dim);fon
 </main>
 
 <style>
+/* a find, opened: the photographs people took, newest first */
+#findOv{position:fixed;inset:0;background:var(--night);z-index:950;display:none;
+  flex-direction:column;overflow:hidden}
+#findOv.on{display:flex}
+#findBar{display:flex;align-items:center;gap:10px;padding:12px 14px;
+  padding-top:calc(12px + env(safe-area-inset-top));
+  background:var(--surface);border-bottom:1.5px solid var(--line);flex:0 0 auto}
+#findBar b{font-size:16px;font-weight:800;letter-spacing:-.015em;overflow:hidden;
+  text-overflow:ellipsis;white-space:nowrap}
+#findBack{padding:7px;margin:-7px;display:grid;place-items:center;flex:0 0 auto}
+#findBack svg{width:24px;height:24px;stroke:var(--cream);fill:none;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+#findBody{flex:1;overflow-y:auto;padding:0 0 calc(28px + env(safe-area-inset-bottom))}
+#findHero{width:100%;aspect-ratio:4/3;object-fit:cover;display:block;background:var(--raised)}
+.findPad{padding:15px}
+#findTitle{font-size:22px;font-weight:800;letter-spacing:-.025em;line-height:1.15;margin:0 0 7px}
+#findNote{margin:12px 0 0;font-size:15px;line-height:1.5;color:#E6D8F5}
+.scanGrid{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-top:11px}
+.scanGrid button{border:1.5px solid var(--line);border-radius:12px;overflow:hidden;padding:0;
+  background:var(--surface);display:block}
+.scanGrid img{width:100%;aspect-ratio:1;object-fit:cover;display:block}
+.scanGrid .when{font-size:11px;color:var(--dim);padding:7px 9px;text-align:left;font-weight:700}
+#lightbox{position:fixed;inset:0;background:rgba(10,4,20,.97);z-index:1200;display:none;
+  place-items:center;padding:14px}
+#lightbox.on{display:grid}
+#lightbox img{max-width:100%;max-height:88vh;object-fit:contain;border-radius:10px}
+#lightbox .hint{position:absolute;bottom:calc(18px + env(safe-area-inset-bottom));
+  left:0;right:0;text-align:center;color:var(--dim);font-size:13px}
 #toast{position:fixed;left:14px;right:14px;bottom:calc(84px + env(safe-area-inset-bottom));z-index:1100;
   background:var(--raised);border:1.5px solid var(--line);border-radius:13px;padding:13px 15px;
   font-size:14.5px;font-weight:700;box-shadow:0 10px 30px rgba(10,4,20,.6);
@@ -353,6 +380,21 @@ details summary{cursor:pointer;font-size:14px;padding:8px 0;color:var(--dim);fon
 #toast.bad{border-color:var(--amber)}
 </style>
 <div id="toast" role="status" aria-live="polite"></div>
+
+<div id="findOv" role="dialog" aria-modal="true" aria-labelledby="findTitle">
+  <div id="findBar">
+    <button id="findBack" aria-label="Back">
+      <svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg>
+    </button>
+    <b id="findBarTitle">Find</b>
+  </div>
+  <div id="findBody"></div>
+</div>
+
+<div id="lightbox" role="dialog" aria-modal="true" aria-label="Photo">
+  <img id="lightboxImg" alt="">
+  <div class="hint">Tap anywhere to close</div>
+</div>
 
 <style>
 nav{position:fixed;left:0;right:0;bottom:0;display:flex;gap:4px;padding:7px 10px;
@@ -502,7 +544,12 @@ document.querySelectorAll('nav button').forEach(b=>{
   // route on the hash so the phone's back button steps between tabs
   b.onclick=()=>{ const v=b.dataset.view; if(location.hash.slice(1)!==v) location.hash=v; else showView(v); };
 });
-addEventListener('hashchange',()=>showView(location.hash.slice(1)));
+addEventListener('hashchange',()=>{
+  const hv=location.hash.slice(1);
+  if(hv==='find') return;          // the overlay opened itself
+  closeFind();
+  showView(hv);
+});
 
 /* ---------- toast ---------- */
 let toastT=null;
@@ -549,7 +596,7 @@ function drawPois(){
   layer.clearLayers();
   for(const [addr,p] of state.pois){
     const m=L.circleMarker([p.lat,p.lon],{radius:8,color:'#FF3D8B',weight:2.5,fillColor:'#FF3D8B',fillOpacity:.45});
-    m.bindPopup(`<b>${esc(p.title)}</b><br>${p.scans||1} scan${(p.scans||1)===1?'':'s'}`);
+    m.on('click',()=>openFind(addr));
     m.addTo(layer);
   }
 }
@@ -829,7 +876,9 @@ async function loadNearby(){
         {kinds:[1],'#a':[...state.pois.keys()],limit:500},{maxWait:4000});
       for(const s of scans){
         for(const t of s.tags) if(t[0]==='a'&&state.pois.has(t[1])){
-          const p=state.pois.get(t[1]); p.scans=(p.scans||0)+1;
+          const p=state.pois.get(t[1]);
+          p.scans=(p.scans||0)+1;
+          (p.scanEvents=p.scanEvents||[]).push(s);
           if(!p.image){ const u=(s.content.match(/https?:\/\/\S+\.(?:jpe?g|png|webp|gif)/i)||[])[0]; if(u)p.image=u; }
         }
       }
@@ -895,7 +944,7 @@ function renderNearby(){
     e.textContent='Nothing scanned within about 7 km of here yet. Be first.';
     box.append(e); return;
   }
-  arr.forEach(p=>box.append(poiCard(p)));
+  arr.forEach(p=>box.append(poiCard(p,pp=>openFind(pp.addr))));
 }
 function renderMatches(){
   const box=$('#matchList'); box.textContent='';
@@ -946,6 +995,120 @@ function checkReady(){
   else if(state.mode==='existing'&&!state.chosen){ s.className='status muted'; s.textContent='Pick the place you are at.'; }
   else { s.className='status'; s.textContent=''; }
 }
+
+/* ---------- a find, opened ---------- */
+function imgUrls(ev){
+  const out=[];
+  for(const t of ev.tags) if(t[0]==='imeta'){
+    const u=t.slice(1).find(x=>x.startsWith('url '));
+    if(u) out.push(u.slice(4));
+  }
+  if(!out.length){
+    const m=ev.content.match(/https?:\/\/\S+\.(?:jpe?g|png|webp|gif)/ig);
+    if(m) out.push(...m);
+  }
+  return out;
+}
+function when(ts){
+  const s=Math.floor(Date.now()/1000)-ts;
+  if(s<3600) return Math.max(1,Math.floor(s/60))+' min ago';
+  if(s<86400) return Math.floor(s/3600)+' h ago';
+  if(s<2592000) return Math.floor(s/86400)+' d ago';
+  return new Date(ts*1000).toLocaleDateString();
+}
+function lightbox(url){
+  $('#lightboxImg').src=url;
+  $('#lightbox').classList.add('on');
+}
+$('#lightbox').onclick=()=>{ $('#lightbox').classList.remove('on'); $('#lightboxImg').src=''; };
+
+let findOpen=null;
+function openFind(addr){
+  const p=state.pois.get(addr); if(!p) return;
+  findOpen=addr;
+  $('#findBarTitle').textContent=p.title;
+  const body=$('#findBody'); body.textContent='';
+
+  if(p.image){
+    const hero=el('img'); hero.id='findHero'; hero.src=p.image; hero.alt=p.title;
+    hero.onclick=()=>lightbox(p.image);
+    hero.onerror=()=>hero.remove();
+    body.append(hero);
+  }
+
+  const pad=el('div','findPad');
+  const t=el('h2'); t.id='findTitle'; t.textContent=p.title; t.style.margin='0 0 7px'; pad.append(t);
+
+  const meta=el('div','small muted');
+  const n=p.scans||1;
+  meta.textContent=(state.pos?dist(metres([state.pos.lat,state.pos.lon],[p.lat,p.lon]))+' away · ':'')
+    + n+' scan'+(n===1?'':'s');
+  pad.append(meta);
+  pad.append(poiChips(p));
+
+  if(p.note){ const nt=el('p'); nt.id='findNote'; nt.textContent=p.note; pad.append(nt); }
+
+  // directions: geo: opens the phone's map app, the link below works anywhere
+  const nav=el('div'); nav.style.marginTop='15px';
+  const a=el('a'); a.className='btn alt'; a.style.display='block'; a.style.textDecoration='none';
+  a.href=`geo:${p.lat},${p.lon}?q=${p.lat},${p.lon}(${encodeURIComponent(p.title)})`;
+  a.textContent='Open in maps';
+  nav.append(a);
+  const osm=el('a'); osm.className='small'; osm.style.cssText='display:block;margin-top:9px;text-align:center';
+  osm.href=`https://www.openstreetmap.org/?mlat=${p.lat}&mlon=${p.lon}#map=18/${p.lat}/${p.lon}`;
+  osm.target='_blank'; osm.rel='noopener'; osm.textContent='or view on OpenStreetMap';
+  nav.append(osm);
+  pad.append(nav);
+
+  const b=el('button','btn'); b.style.marginTop='11px'; b.textContent='Scan this place';
+  b.onclick=()=>{
+    state.mode='existing'; state.chosen=addr;
+    $('#modeSeg').querySelectorAll('button').forEach(x=>x.classList.toggle('on',x.dataset.mode==='existing'));
+    $('#newFields').style.display='none'; $('#existFields').style.display='block';
+    renderMatches();
+    history.back();
+    setTimeout(()=>{ location.hash='scan'; checkReady(); },60);
+  };
+  pad.append(b);
+
+  const h3=el('h2'); h3.textContent='Scans'; h3.style.margin='24px 0 0'; pad.append(h3);
+  const evs=(p.scanEvents||[]).slice().sort((x,y)=>y.created_at-x.created_at);
+  if(!evs.length){
+    const e=el('div','empty'); e.textContent='No scans loaded for this place yet.'; pad.append(e);
+  } else {
+    const grid=el('div','scanGrid');
+    let shown=0;
+    for(const ev of evs){
+      const urls=imgUrls(ev);
+      const cell=el('button');
+      if(urls.length){
+        const i=el('img'); i.src=urls[0]; i.loading='lazy'; i.decoding='async'; i.alt='';
+        i.onerror=()=>cell.remove();
+        cell.append(i);
+        cell.onclick=()=>lightbox(urls[0]);
+      } else {
+        const d=el('div','when'); d.style.padding='22px 10px'; d.style.color='var(--dim)';
+        d.textContent='no photo'; cell.append(d);
+      }
+      const w=el('div','when'); w.textContent=when(ev.created_at); cell.append(w);
+      grid.append(cell); shown++;
+      if(shown>=24) break;
+    }
+    pad.append(grid);
+  }
+
+  body.append(pad);
+  $('#findOv').classList.add('on');
+  body.scrollTop=0;
+  if(location.hash.slice(1)!=='find') location.hash='find';
+}
+function closeFind(){
+  if(!findOpen) return;
+  findOpen=null;
+  $('#findOv').classList.remove('on');
+  $('#lightbox').classList.remove('on');
+}
+$('#findBack').onclick=()=>history.back();
 
 /* ---------- photo preparation ----------
    A phone JPEG carries EXIF: GPS to the metre, timestamp, device serial. Uploading
