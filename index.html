@@ -90,10 +90,12 @@ h2{font-size:15px;margin:0 0 10px;font-weight:650;letter-spacing:.2px}
     <button class="btn alt" id="introOk">Got it</button>
   </div>
   <div id="map"></div>
-  <div class="row" style="margin-bottom:12px">
+  <div class="row" style="margin-bottom:8px">
     <button class="btn alt" id="locBtn" style="flex:1">Find me</button>
     <button class="btn alt" id="refreshBtn" style="flex:1">Refresh</button>
   </div>
+  <button class="btn alt" id="manualBtn" style="margin-bottom:8px">Set location by hand</button>
+  <p class="small" id="locStatus" style="margin:0 0 12px;min-height:18px"></p>
   <h2>Nearby finds <span class="muted small" id="nearCount"></span></h2>
   <div id="poiList"><div class="empty">Tap <b>Find me</b> to load what's been scanned around you.</div></div>
 </section>
@@ -111,6 +113,9 @@ h2{font-size:15px;margin:0 0 10px;font-weight:650;letter-spacing:.2px}
 .status{font-size:13px;margin-top:10px;min-height:20px}
 .status.err{color:var(--warn)}
 .status.ok{color:var(--accent)}
+.warnTxt{color:var(--warn)}
+.okTxt{color:var(--accent)}
+.nudge{outline:2px solid var(--warn);outline-offset:0}
 </style>
 <section class="view" id="v-scan">
   <h2>New scan</h2>
@@ -204,7 +209,12 @@ details summary{cursor:pointer;font-size:14px;padding:4px 0}
     <div id="signedIn" style="display:none">
       <div class="small muted">signed in as</div>
       <div class="small" id="npubOut" style="word-break:break-all;margin:4px 0 10px"></div>
-      <button class="btn alt" id="signOutBtn">Sign out</button>
+      <div class="row">
+        <button class="btn alt" id="rotateBtn" style="flex:1">Rotate key</button>
+        <button class="btn alt" id="signOutBtn" style="flex:1">Sign out</button>
+      </div>
+      <p class="small muted" id="rotateNote" style="margin:9px 0 0">Rotating gives you a fresh identity. Scans already
+        published stay under the old key and cannot be moved.</p>
     </div>
   </div>
 
@@ -243,7 +253,7 @@ details summary{cursor:pointer;font-size:14px;padding:4px 0}
   <div class="card">
     <button class="btn alt" id="installBtn" disabled>Install to home screen</button>
     <p class="small muted" id="installHint" style="margin:9px 0 0">If no prompt appears, use your browser menu &rarr; Add to Home screen.</p>
-    <p class="small muted" style="margin:9px 0 0">Build <b>v0.2</b> &middot; if this says v0.1 you are on a cached copy.</p>
+    <p class="small muted" style="margin:9px 0 0">Build <b>v0.4</b> &middot; if this says v0.1 you are on a cached copy.</p>
   </div>
 
   <h2>My scans</h2>
@@ -317,7 +327,9 @@ const state = {
   signer: null,          // 'nip07' | 'local'
   sk: null,              // Uint8Array when local
   pubkey: LS.get('pubkey', null),
-  pos: null,             // {lat,lon,gh}
+  pos: LS.get('lastPos',null),   // {lat,lon,gh,manual} — last one is kept so the
+                                 // app is usable before (or without) any fix
+  placing: false,
   pois: new Map(),       // addr -> {ev, parsed, scans}
   file: null,
   mode: 'new',
@@ -407,6 +419,14 @@ function initMap(){
   map=L.map('map',{zoomControl:false,attributionControl:true,worldCopyJump:true}).setView([20,0],1);
   L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'&copy; OpenStreetMap'}).addTo(map);
   layer=L.layerGroup().addTo(map);
+  map.on('click', e=>{
+    if(!state.placing) return;
+    state.placing=false;
+    $('#manualBtn').textContent='Set location by hand';
+    map.getContainer().style.cursor='';
+    setPos(e.latlng.lat, e.latlng.lng, {manual:true});
+    locSay('Location set by hand. Tap Set location by hand again to move it.','small okTxt');
+  });
 }
 function drawPois(){
   if(!layer) return;
@@ -426,6 +446,7 @@ function setIdentity(){
   $('#signedOut').style.display = pk?'none':'block';
   $('#signedIn').style.display  = pk?'block':'none';
   if(pk) $('#npubOut').textContent = nip19.npubEncode(pk);
+  $('#rotateBtn').style.display = state.signer==='local' ? '' : 'none';
   checkReady();
 }
 /* ---------- NIP-55 / Amber ----------
@@ -508,6 +529,30 @@ $('#nip07Btn').onclick=async()=>{
     state.signer='nip07'; LS.set('pubkey',state.pubkey); LS.set('signer','nip07'); setIdentity();
   }catch(e){ alert('Sign-in refused.'); }
 };
+let rotateArmed=false;
+$('#rotateBtn').onclick=()=>{
+  if(state.signer!=='local'){
+    $('#rotateNote').textContent='You are signed in with an external signer — switch profiles there instead.';
+    return;
+  }
+  if(!rotateArmed){
+    rotateArmed=true;
+    $('#rotateBtn').textContent='Tap again to rotate';
+    $('#rotateNote').className='small danger';
+    $('#rotateNote').textContent='This replaces your key. Back up the new one when it appears.';
+    setTimeout(()=>{ if(rotateArmed){ rotateArmed=false; $('#rotateBtn').textContent='Rotate key'; } },6000);
+    return;
+  }
+  rotateArmed=false; $('#rotateBtn').textContent='Rotate key';
+  const sk=generateSecretKey();
+  state.sk=sk; state.signer='local'; state.pubkey=getPublicKey(sk);
+  LS.set('pubkey',state.pubkey); LS.set('signer','local'); LS.set('sk',Array.from(sk));
+  $('#backupNsec').textContent=nip19.nsecEncode(sk);
+  $('#backupBox').style.display='block';
+  $('#rotateNote').className='small muted';
+  $('#rotateNote').textContent='New key in use. Your earlier scans stay under the old one.';
+  setIdentity(); loadMine();
+};
 $('#signOutBtn').onclick=()=>{
   state.sk=null;state.pubkey=null;state.signer=null;
   LS.del('pubkey');LS.del('signer');LS.del('sk'); setIdentity();
@@ -553,26 +598,74 @@ $('#relayAdd').onclick=()=>{
 };
 
 /* ---------- location ---------- */
-$('#locBtn').onclick=locate;
-function locate(){
-  if(!navigator.geolocation){ alert('No geolocation in this browser.'); return; }
-  $('#locBtn').textContent='Locating…';
-  navigator.geolocation.getCurrentPosition(p=>{
-    const {latitude:lat,longitude:lon}=p.coords;
-    state.pos={lat,lon,gh:geohash(lat,lon,9)};
-    $('#geoLabel').textContent=state.pos.gh.slice(0,state.precision)+' · fix ±'+Math.round(p.coords.accuracy)+'m';
-    $('#locBtn').textContent='Find me';
-    if(!map) initMap();
-    map.setView([lat,lon],16);
-    if(meMarker) meMarker.setLatLng([lat,lon]);
-    else meMarker=L.circleMarker([lat,lon],{radius:7,color:'#2b7fff',fillColor:'#2b7fff',fillOpacity:.9}).addTo(map);
-    loadNearby();
-    checkReady();
-  },err=>{
-    $('#locBtn').textContent='Find me';
-    alert('Location failed: '+err.message);
-  },{enableHighAccuracy:true,timeout:15000,maximumAge:30000});
+$('#locBtn').onclick=()=>locate();
+const locSay=(t,c='small muted')=>{ const s=$('#locStatus'); s.className=c; s.textContent=t; };
+
+function setPos(lat,lon,{manual=false,accuracy=null}={}){
+  state.pos={lat,lon,gh:geohash(lat,lon,9),manual};
+  LS.set('lastPos',state.pos);
+  $('#geoLabel').textContent = state.pos.gh.slice(0,state.precision)
+    + (manual ? ' · set by hand' : ' · fix ±'+Math.round(accuracy)+'m');
+  if(!map) initMap();
+  map.setView([lat,lon], manual?map.getZoom():16);
+  const style = manual
+    ? {radius:7,color:'#ffb020',fillColor:'#ffb020',fillOpacity:.9}
+    : {radius:7,color:'#2b7fff',fillColor:'#2b7fff',fillOpacity:.9};
+  if(meMarker){ meMarker.setLatLng([lat,lon]); meMarker.setStyle(style); }
+  else meMarker=L.circleMarker([lat,lon],style).addTo(map);
+  loadNearby(); checkReady();
 }
+
+/* GPS is not always available: location can be switched off, and a de-Googled
+   phone (GrapheneOS and friends) has no network location provider at all, so
+   "approximate location" simply fails. Try precise, then coarse, then stop
+   asking and let the user place themselves on the map. */
+function locate(){
+  if(!navigator.geolocation){
+    locSay('This browser has no location API. Use Set location by hand.','small warnTxt');
+    return;
+  }
+  $('#locBtn').textContent='Locating…';
+  locSay('Asking for a GPS fix. Outdoors this takes a few seconds; indoors it may not come at all.');
+
+  const give = err => {
+    $('#locBtn').textContent='Find me';
+    const why = err && err.code===1
+      ? 'Location permission was refused.'
+      : 'No fix available — location may be off, or your phone has no network-location provider (normal on GrapheneOS and other de-Googled builds).';
+    locSay(why+' Tap Set location by hand and place yourself on the map instead.','small warnTxt');
+    $('#manualBtn').classList.add('nudge');
+  };
+
+  navigator.geolocation.getCurrentPosition(
+    p=>{ $('#locBtn').textContent='Find me'; locSay('');
+         setPos(p.coords.latitude,p.coords.longitude,{accuracy:p.coords.accuracy}); },
+    () => {
+      // second pass: coarse, cached, patient
+      locSay('No precise fix yet — trying a coarse one.');
+      navigator.geolocation.getCurrentPosition(
+        p=>{ $('#locBtn').textContent='Find me'; locSay('');
+             setPos(p.coords.latitude,p.coords.longitude,{accuracy:p.coords.accuracy}); },
+        give,
+        {enableHighAccuracy:false,timeout:12000,maximumAge:600000});
+    },
+    {enableHighAccuracy:true,timeout:20000,maximumAge:60000});
+}
+
+/* manual placement — the fallback that needs no sensor at all */
+$('#manualBtn').onclick=()=>{
+  if(!map) initMap();
+  state.placing=!state.placing;
+  $('#manualBtn').classList.remove('nudge');
+  if(state.placing){
+    $('#manualBtn').textContent='Tap the map to place yourself';
+    locSay('Pan and zoom to where you are, then tap. Zoom right in — the pin is what gets published.');
+    map.getContainer().style.cursor='crosshair';
+  }else{
+    $('#manualBtn').textContent='Set location by hand';
+    locSay(''); map.getContainer().style.cursor='';
+  }
+};
 
 /* ---------- read: nearby POIs + their scan counts ---------- */
 $('#refreshBtn').onclick=()=>state.pos?loadNearby():locate();
@@ -712,13 +805,37 @@ function checkReady(){
   else { s.className='status'; s.textContent=''; }
 }
 
+/* ---------- photo preparation ----------
+   A phone JPEG carries EXIF: GPS to the metre, timestamp, device serial. Uploading
+   the raw file would publish a finer location than the precision setting allows and
+   would link separate scans by camera. Redrawing through a canvas drops every tag,
+   and resizing keeps uploads off 4 MB. Fails closed: if this throws, the photo is
+   dropped rather than uploaded intact. ---------------------------------------------*/
+const MAX_EDGE = 1600;
+async function stripMetadata(file){
+  if(!/^image\//.test(file.type||'')) throw new Error('not an image');
+  // from-image applies the EXIF rotation before we discard the tag
+  const bmp = await createImageBitmap(file,{imageOrientation:'from-image'});
+  const s = Math.min(1, MAX_EDGE/Math.max(bmp.width,bmp.height));
+  const w = Math.max(1,Math.round(bmp.width*s)), hh = Math.max(1,Math.round(bmp.height*s));
+  const cv = document.createElement('canvas'); cv.width=w; cv.height=hh;
+  const ctx = cv.getContext('2d');
+  if(!ctx) throw new Error('no canvas context');
+  ctx.drawImage(bmp,0,0,w,hh);
+  if(bmp.close) bmp.close();
+  const blob = await new Promise(r=>cv.toBlob(r,'image/jpeg',0.85));
+  cv.width=cv.height=0;
+  if(!blob) throw new Error('re-encode failed');
+  return blob;
+}
+
 /* ---------- blossom upload (BUD-01/02) ---------- */
 async function sha256hex(buf){
   const h=await crypto.subtle.digest('SHA-256',buf);
   return [...new Uint8Array(h)].map(b=>b.toString(16).padStart(2,'0')).join('');
 }
 async function upload(file){
-  const buf=await file.arrayBuffer();
+  const buf=await file.arrayBuffer();   // already stripped and re-encoded
   const x=await sha256hex(buf);
   const auth=await sign({
     kind:24242, created_at:Math.floor(Date.now()/1000),
@@ -744,7 +861,17 @@ $('#publishBtn').onclick=async()=>{
   const say=(t,c='')=>{ s.className='status '+c; s.textContent=t; };
   try{
     let media=null;
-    if(state.file){ say('Uploading photo…'); try{ media=await upload(state.file); } catch(e){ say('Photo upload failed — publishing without it. ('+e.message+')','err'); } }
+    if(state.file){
+      let clean=null;
+      say('Stripping photo metadata…');
+      try{ clean=await stripMetadata(state.file); }
+      catch(e){ say('Could not strip the photo metadata, so it was not uploaded — publishing without it. ('+e.message+')','err'); }
+      if(clean){
+        say('Uploading photo…');
+        try{ media=await upload(clean); }
+        catch(e){ say('Photo upload failed — publishing without it. ('+e.message+')','err'); }
+      }
+    }
 
     const gh=state.pos.gh.slice(0,state.precision);   // never publish finer than the setting
     const now=Math.floor(Date.now()/1000);
@@ -830,6 +957,10 @@ if(!LS.get('seenIntro',false)){
 }
 $('#blossomIn').value=state.blossom;
 $('#precIn').value=String(state.precision); precNote();
+if(state.pos){   // carry the last position over so the app opens usable
+  setPos(state.pos.lat, state.pos.lon, {manual:state.pos.manual, accuracy:0});
+  locSay(state.pos.manual?'Using the location you set by hand.':'Using your last known location. Tap Find me to update.');
+}
 /* ---------- install prompt ----------
    preventDefault only so the button can fire it later; the deferred prompt is
    always either used or released, never left hanging. ------------------------*/
